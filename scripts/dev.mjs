@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { randomUUID } from "node:crypto";
+
 import { database } from "./local-db.mjs";
 import "./build.mjs";
 import app from "../dist/server/index.js";
@@ -7,17 +7,18 @@ const DB = database("club.sqlite");
 createServer(async (req, res) => {
   try {
     const body = [];
-    for await (const chunk of req) body.push(chunk);
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > 65536) {
+        res.writeHead(413);
+        res.end();
+        return;
+      }
+      body.push(chunk);
+    }
     const headers = new Headers(req.headers);
-    headers.delete("oai-authenticated-user-id");
-    const token =
-      req.headers.cookie?.match(/(?:^|; )localid=([a-f0-9-]{36})/)?.[1] ||
-      randomUUID();
-    res.setHeader(
-      "Set-Cookie",
-      "localid=" + token + "; Path=/; HttpOnly; SameSite=Lax",
-    );
-    headers.set("oai-authenticated-user-id", token);
+    headers.set("cf-connecting-ip", req.socket.remoteAddress);
     const reply = await app.fetch(
       new Request("http://" + req.headers.host + req.url, {
         method: req.method,

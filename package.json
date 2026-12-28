@@ -5,11 +5,13 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "deploy": "npm run build && wrangler deploy && wrangler d1 migrations apply DB --remote"
   },
   "dependencies": {
     "@fontsource-variable/inter-tight": "^6.0.1",
     "@fontsource-variable/manrope": "^6.0.0",
+    "@fontsource-variable/unbounded": "^6.0.1",
     "chess.js": "^1.4.0",
     "esbuild": "^0.28.2",
     "lucide-react": "^1.96.0",
@@ -18,6 +20,7 @@
   },
   "devDependencies": {
     "jsdom": "^31.3.0",
-    "prettier": "^3.10.3"
+    "prettier": "^3.10.3",
+    "wrangler": "^4.177.0"
   }
 }

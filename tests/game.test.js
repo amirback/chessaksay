@@ -62,9 +62,9 @@ test("challenge, illegal moves, mate, once-only Elo, history", async () => {
     ply++;
   }
   const loser = await call(w, "sync", { gid });
-  assert.equal(loser.me.elo, 1184);
+  assert.equal(loser.me.elo, 151);
   assert.equal(loser.game.reason, "Мат");
-  assert.equal((await call(b, "sync")).me.elo, 1216);
+  assert.equal((await call(b, "sync")).me.elo, 183);
   assert.equal((await call(w, "history")).list.length, 1);
 });
 test("matchmaking, draw agreement, timeout and block", async () => {
@@ -84,7 +84,7 @@ test("matchmaking, draw agreement, timeout and block", async () => {
 });
 test("indexed leaderboard for 1503 profiles", async () => {
   const insert = db.db.prepare(
-    "INSERT INTO players(id,auth,name,avatar,elo) VALUES(?,?,?,0,?)",
+    "INSERT INTO players(id,auth,name,avatar,elo,season) VALUES(?,?,?,0,?,1)",
   );
   for (let i = 1; i <= 1500; i++)
     insert.run(i, "auth" + i, "player" + i, 900 + i);
@@ -94,7 +94,7 @@ test("indexed leaderboard for 1503 profiles", async () => {
   assert.match(
     db.db
       .prepare(
-        "EXPLAIN QUERY PLAN SELECT id,elo FROM players ORDER BY elo DESC,id LIMIT 51",
+        "EXPLAIN QUERY PLAN SELECT id,elo FROM players WHERE season=1 ORDER BY elo DESC,id LIMIT 51",
       )
       .get().detail,
     /ranking/,

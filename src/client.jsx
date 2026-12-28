@@ -33,23 +33,23 @@ import {
   CheckCheck,
   Send,
   Smile,
-  Mail,
+  Music2,
+  ChevronDown,
+  AudioLines,
   Trash2,
   Ban,
-  Pencil,
   Gamepad2,
   LoaderCircle,
   CircleHelp,
-  RotateCcw,
+  Headphones,
   Medal,
   CheckCircle2,
   ChessKnight,
-  Menu,
 } from "lucide-react";
 import { Logo, Avatar } from "./art";
 import Board from "./board";
 import { modes, fmt, timeText, position, localMove, bestMove } from "./game";
-const guest = { name: "Гость", avatar: 0, elo: 1200 };
+const guest = { name: "Гость", avatar: 0, elo: 167 };
 const menu = [
   ["play", "Играть", Swords],
   ["friends", "Друзья", Users],
@@ -63,7 +63,8 @@ const title = {
   profile: "Мой профиль",
   settings: "Настройки",
   invite: "Вызвать друга",
-  login: "Войти в HorstChess",
+  login: "Аккаунт HorstChess",
+  time: "Время на партию",
   confirm: "Сдаться?",
   info: "Рейтинговая партия",
   result: "Партия завершена",
@@ -139,7 +140,7 @@ function Player({ p, t, active, bot, open, own }) {
           {own && p.id && <i />}
         </span>
         <b>{p?.name || "Соперник"}</b>
-        {p?.elo && <span className="elo">{p.elo}</span>}
+        {p?.elo != null && <span className="elo">{p.elo}</span>}
       </button>
       <div
         className={
@@ -179,22 +180,63 @@ function App() {
   const [mode, pick] = setting("mode", "10+0"),
     [rated, rate] = setting("rated", true),
     [level, setLevel] = setting("level", 1);
-  const [bot, toggleBot] = state(false),
+  const [kind, choose] = state(0),
+    bot = kind === 2,
     [game, setGame] = state(null),
     [index, review] = state(null),
     [flip, rotate] = state(false);
+  const [music, switchMusic] = setting("arenaMusic", true);
+  const [banter, switchBanter] = setting("banter", true);
+  const [volume, setVolume] = setting("volume", 0.35);
+  const audio = useRef(null);
   const [sound, switchSound] = setting("sound", true),
     [hints, switchHints] = setting("hints", true),
-    [theme, setTheme] = setting("theme", "sage");
+    [theme, setTheme] = setting("theme", "ash");
   const [modal, modalSet] = state(""),
     [toast, say] = state(""),
     [busy, working] = state(false),
     [now, tick] = state(Date.now()),
     [chat, talk] = state(null);
+  const playMusic = () => {
+    const a = audio.current;
+    if (a && a.paused) {
+      a.volume = volume;
+      a.play()?.catch(() => {});
+    }
+  };
+  useEffect(() => {
+    if (!music) {
+      audio.current?.pause();
+      return;
+    }
+    if (audio.current) audio.current.volume = volume;
+    function interact(e) {
+      if (!e.target.closest?.("[data-music]") && !document.hidden) playMusic();
+    }
+    document.addEventListener("click", interact);
+    document.addEventListener("keydown", interact);
+    const focus = () => {
+      if (document.hidden) audio.current?.pause();
+      else playMusic();
+    };
+    document.addEventListener("visibilitychange", focus);
+    return () => {
+      document.removeEventListener("click", interact);
+      document.removeEventListener("keydown", interact);
+      document.removeEventListener("visibilitychange", focus);
+    };
+  }, [music, volume]);
+  const changeMusic = (v) => {
+    switchMusic(v);
+    if (v) playMusic();
+    else audio.current?.pause();
+  };
   const sequence = useRef(0),
     timer = useRef(),
     lock = useRef(false),
     list = useRef();
+  const latest = useRef(null);
+  latest.current = game;
   const { me, contacts = [], q } = session,
     user = me || guest,
     real = game && !game.local && !game.review,
@@ -252,6 +294,7 @@ function App() {
       });
       if (seq !== sequence.current) return;
       setOffline(false);
+      if (res.unchanged) return;
       update(res);
       if (res.game) {
         apply(res.game);
@@ -260,7 +303,7 @@ function App() {
       if (res.q) {
         pick(res.q.mode);
         rate(!!res.q.rated);
-        toggleBot(false);
+        choose(0);
       }
     } catch (e) {
       if (op === "sync") setOffline(true);
@@ -296,8 +339,14 @@ function App() {
   useEffect(() => {
     let done = false,
       timeout;
+    let rounds = 0;
     async function poll() {
-      if (!lock.current && !document.hidden) await sync();
+      if (!lock.current && !document.hidden) {
+        if (real && active && latest.current?.rev && rounds % 10 !== 0)
+          await sync("pulse", { rev: latest.current.rev });
+        else await sync();
+        rounds++;
+      }
       if (!done)
         timeout = setTimeout(
           poll,
@@ -305,7 +354,7 @@ function App() {
             ? 1250
             : modal === "friends" || modal === "chats"
               ? 3500
-              : 6500,
+              : 12000,
         );
     }
     poll();
@@ -387,7 +436,7 @@ function App() {
     if (!me) return show("login");
     if (game || q) return message("Сначала завершите текущую партию или поиск");
     show("");
-    toggleBot(false);
+    choose(0);
     run("queue", { mode, rated, other: p?.id });
   }
   function move(m) {
@@ -454,6 +503,7 @@ function App() {
   };
   return (
     <>
+      <audio ref={audio} src="/arena.mp3" loop preload="none" playsInline />
       <div className="app">
         <aside>
           <button className="brand" onClick={() => nav("play")}>
@@ -479,280 +529,309 @@ function App() {
           </nav>
           <div className="foot">
             <button
-              className="sound"
-              onClick={() => {
-                switchSound(!sound);
-                if (!sound) clickSound();
-              }}
+              className={"sound " + (music ? "live" : "")}
+              data-music
+              title={music ? "Выключить музыку" : "Включить музыку"}
+              aria-label="Музыка"
+              aria-pressed={music}
+              onClick={() => changeMusic(!music)}
             >
-              {sound ? <Volume2 /> : <VolumeX />}
-              <span>Звук</span>
-              <i className={"switch " + (sound ? "on" : "")} />
+              {music ? <AudioLines /> : <Music2 />}
             </button>
-            <button onClick={() => show("settings")}>
+            <button
+              title="Настройки"
+              aria-label="Настройки"
+              onClick={() => show("settings")}
+            >
               <Settings />
-              <span>Настройки</span>
             </button>
-            <button className="account" onClick={() => show("profile")}>
-              <Pic p={user} />
+            <button
+              className="account"
+              aria-label={me ? "Профиль" : "Войти"}
+              onClick={() => show(me ? "profile" : "login")}
+            >
+              {me ? <Pic p={user} /> : <LogIn />}
               <span>
-                <b>{user.name}</b>
-                <small>{me ? "ID " + me.id : "Войти в профиль"}</small>
+                <b>{me ? user.name : "Войти"}</b>
+                {me && <small>ID {me.id}</small>}
               </span>
-              <ChevronRight />
+              {me && <span className="points">{me.elo}</span>}
             </button>
           </div>
         </aside>
-        <main>
-          <section className="arena">
-            {seat(flip ? "w" : "b")}
-            <Board
-              board={board}
-              flip={flip}
-              hints={hints}
-              theme={theme}
-              onMove={move}
-              enabled={active && turn === mine && !busy && index === null}
-              notify={() => {
-                if (!game) message("Выберите режим и нажмите «Играть»");
-                else if (index !== null) review(null);
-              }}
-            />
-            {seat(flip ? "b" : "w")}
-          </section>
-          <section className="panel">
-            <div className="hero">
-              <h1>
-                {!game
-                  ? q
-                    ? "Поиск игры"
-                    : "Новая партия"
-                  : game.result
-                    ? result
-                    : game.local
-                      ? "С ботом"
-                      : "Онлайн"}
-              </h1>
-              <div>F*ck luck. Play chess.</div>
-            </div>
-            {!game && !q ? (
-              <div className="setup">
-                <div className="tabs">
-                  {[
-                    ["Онлайн", Globe2],
-                    ["С ботом", Bot],
-                  ].map(([label, Icon], i) => (
-                    <button
-                      key={i}
-                      className={bot === !!i ? "chosen" : ""}
-                      onClick={() => toggleBot(!!i)}
-                    >
-                      <Icon />
-                      {label}
-                    </button>
-                  ))}
+        {!game && !q ? (
+          <main className="lobby">
+            <section className="poster">
+              <div className="intro">
+                <div className="motto">
+                  <span />
+                  F*ck luck. Play chess.
                 </div>
-                <div className="options">
-                  {modes.map((row, i) => {
-                    const Icon = [Zap, Flame, Timer][i];
-                    return (
-                      <div key={i} className={"mode speed" + i}>
-                        <h3>
-                          <Icon />
-                          {["Пуля", "Блиц", "Рапид"][i]}
-                        </h3>
-                        <div className="times">
-                          {row.map((t) => (
-                            <button
-                              key={t}
-                              className={t === mode ? "picked" : ""}
-                              onClick={() => pick(t)}
-                            >
-                              {fmt(t)}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
+                <h1>
+                  Шах и мат.
+                  <br />
+                  <strong>Без пощады.</strong>
+                </h1>
+                <div className="launch">
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() =>
+                      bot ? startBot() : kind === 1 ? show("invite") : join()
+                    }
+                  >
+                    <Swords />
+                    {kind === 1 ? "Вызвать" : "Играть"}
+                  </button>
+                  <button
+                    className="setTime"
+                    aria-label="Время на партию"
+                    onClick={() => show("time")}
+                  >
+                    <Clock3 />
+                    {fmt(mode)}
+                    <ChevronDown />
+                  </button>
                 </div>
+              </div>
+            </section>
+            <section className="selection">
+              <div className="row sectionTitle">
+                <h2>Режим игры</h2>
                 {bot ? (
-                  <div className="times levels">
-                    {levels.map((l, i) => (
+                  <div className="levels times">
+                    {levels.map((v, i) => (
                       <button
-                        key={l}
+                        key={v}
                         className={level === i ? "picked" : ""}
                         onClick={() => setLevel(i)}
                       >
-                        {l}
+                        {v}
                       </button>
                     ))}
                   </div>
                 ) : (
                   <div className="rated row">
-                    <ChartNoAxesColumn />
-                    <button onClick={() => show("info")}>
-                      Рейтинговая <CircleHelp />
+                    <button
+                      onClick={() => show("info")}
+                      title="Как работает Эло"
+                    >
+                      <CircleHelp />
                     </button>
                     <Switch v={rated} set={rate}>
-                      Рейтинг
+                      На рейтинг
                     </Switch>
                   </div>
                 )}
-                <div className="actions">
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() => (bot ? startBot() : join())}
-                  >
-                    <Swords />
-                    Играть
-                  </button>
-                  <button className="secondary" onClick={() => show("invite")}>
-                    <UserRoundPlus />
-                    Сыграть с другом
-                  </button>
-                </div>
               </div>
-            ) : q && !game ? (
-              <div className="waiting">
-                <LoaderCircle className="spin" />
-                <h2>{q.target ? "Ждём друга" : "Ищем соперника"}</h2>
-                <p>
-                  {q.target
-                    ? players.find((p) => p.id === q.target)?.name + " · "
-                    : ""}
-                  {fmt(q.mode)} · {q.rated ? "На рейтинг" : "Без рейтинга"}
-                </p>
-                <p>Оставьте вкладку открытой</p>
-                <button className="secondary" onClick={() => run("cancel")}>
-                  Отменить
-                </button>
-              </div>
-            ) : (
-              <div className="match">
-                <div className="row">
-                  <b>
-                    {fmt(game.mode)} ·{" "}
-                    {game.rated ? "На рейтинг" : "Без рейтинга"}
-                  </b>
+              <div className="gameTypes">
+                {["Онлайн", "С другом", "С ботом"].map((name, i) => (
                   <button
-                    title="Перевернуть доску"
-                    onClick={() => rotate(!flip)}
+                    key={name}
+                    aria-label={name}
+                    aria-pressed={kind === i}
+                    className={
+                      "type t" + i + (kind === i ? " selectedType" : "")
+                    }
+                    onClick={() => choose(i)}
                   >
-                    <RefreshCw />
+                    <span className="typeImage" />
+                    <span className="typeDescription">
+                      <b>{name}</b>
+                      <small>
+                        {["Поиск соперника", "Личная дуэль", "Тренировка"][i]}
+                      </small>
+                    </span>
+                    <span className="radio">{kind === i && <Check />}</span>
                   </button>
-                </div>
-                <h2>
-                  {game.result
-                    ? game.reason
-                    : turn === mine
-                      ? "Ваш ход"
+                ))}
+              </div>
+            </section>
+          </main>
+        ) : (
+          <main className={game ? "playing" : "seeking"}>
+            {game && (
+              <section className="arena">
+                {seat(flip ? "w" : "b")}
+                <Board
+                  board={board}
+                  flip={flip}
+                  hints={hints}
+                  theme={theme}
+                  onMove={move}
+                  enabled={active && turn === mine && !busy && index === null}
+                  notify={() => {
+                    if (!game) message("Выберите режим и нажмите «Играть»");
+                    else if (index !== null) review(null);
+                  }}
+                />
+                {seat(flip ? "b" : "w")}
+              </section>
+            )}{" "}
+            <section className="panel">
+              <div className="hero">
+                <h1>
+                  {!game
+                    ? q
+                      ? "Поиск игры"
+                      : "Новая партия"
+                    : game.result
+                      ? result
                       : game.local
-                        ? "Бот думает…"
-                        : "Ход соперника"}
-                </h2>
-                {game.result && !!game.rated && (
-                  <b className={delta >= 0 ? "lime" : "red"}>
-                    {delta >= 0 ? "+" : ""}
-                    {delta} Эло
-                  </b>
-                )}
-                <div className="moves" ref={list}>
-                  {game.moves.length === 0 ? (
-                    <p>Пока нет ходов</p>
-                  ) : (
-                    game.moves.map(
-                      (m, i) =>
-                        i % 2 === 0 && (
-                          <div key={i}>
-                            <small>{i / 2 + 1}.</small>
-                            {game.moves.slice(i, i + 2).map((v, j) => (
-                              <button
-                                className={view === i + j + 1 ? "lime" : ""}
-                                key={j}
-                                onClick={() =>
-                                  review(
-                                    i + j + 1 === game.moves.length
-                                      ? null
-                                      : i + j + 1,
-                                  )
-                                }
-                              >
-                                {v}
-                              </button>
-                            ))}
-                          </div>
-                        ),
-                    )
-                  )}
-                </div>
-                <div className="controls">
-                  {[ChevronFirst, ChevronLeft, ChevronRight, ChevronLast].map(
-                    (Icon, i) => (
-                      <button
-                        key={i}
-                        aria-label={["Начало", "Назад", "Вперёд", "Конец"][i]}
-                        onClick={() =>
-                          review(
-                            [
-                              0,
-                              Math.max(0, view - 1),
-                              view + 1 >= game.moves.length ? null : view + 1,
-                              null,
-                            ][i],
-                          )
-                        }
-                      >
-                        <Icon />
-                      </button>
-                    ),
-                  )}
-                </div>
-                {index !== null && (
-                  <button className="secondary" onClick={() => review(null)}>
-                    К последнему ходу
-                  </button>
-                )}
-                {game.result ? (
-                  <button className="primary" onClick={quit}>
-                    Новая партия
-                  </button>
-                ) : (
-                  <>
-                    {!game.local && (
-                      <>
-                        <button
-                          className="secondary"
-                          onClick={() => run("draw")}
-                        >
-                          <Handshake />
-                          {game.offer === user.id
-                            ? "Отозвать предложение"
-                            : game.offer
-                              ? "Принять ничью"
-                              : "Предложить ничью"}
-                        </button>
-                        {game.offer && game.offer !== user.id && (
-                          <button onClick={() => run("decline")}>
-                            Отклонить
-                          </button>
-                        )}
-                      </>
-                    )}
-                    <button
-                      className="secondary"
-                      onClick={() => show("confirm")}
-                    >
-                      <Flag />
-                      Сдаться
-                    </button>
-                  </>
-                )}
+                        ? "С ботом"
+                        : "Онлайн"}
+                </h1>
+                <div>F*ck luck. Play chess.</div>
               </div>
-            )}
-          </section>
-        </main>
+              {q && !game ? (
+                <div className="waiting">
+                  <LoaderCircle className="spin" />
+                  <h2>{q.target ? "Ждём друга" : "Ищем соперника"}</h2>
+                  <p>
+                    {q.target
+                      ? players.find((p) => p.id === q.target)?.name + " · "
+                      : ""}
+                    {fmt(q.mode)} · {q.rated ? "На рейтинг" : "Без рейтинга"}
+                  </p>
+                  <p>Оставьте вкладку открытой</p>
+                  <button className="secondary" onClick={() => run("cancel")}>
+                    Отменить
+                  </button>
+                </div>
+              ) : (
+                <div className="match">
+                  <div className="row">
+                    <b>
+                      {fmt(game.mode)} ·{" "}
+                      {game.rated ? "На рейтинг" : "Без рейтинга"}
+                    </b>
+                    <button
+                      title="Перевернуть доску"
+                      onClick={() => rotate(!flip)}
+                    >
+                      <RefreshCw />
+                    </button>
+                  </div>
+                  <h2>
+                    {game.result
+                      ? game.reason
+                      : turn === mine
+                        ? "Ваш ход"
+                        : game.local
+                          ? "Бот думает…"
+                          : "Ход соперника"}
+                  </h2>
+                  {banter &&
+                    game.result &&
+                    game.result !== "d" &&
+                    mine !== game.result &&
+                    !game.review && (
+                      <div role="status" className="roast">
+                        {quip(game)}
+                      </div>
+                    )}
+                  {game.result && !!game.rated && (
+                    <b className={delta >= 0 ? "lime" : "red"}>
+                      {delta >= 0 ? "+" : ""}
+                      {delta} Эло
+                    </b>
+                  )}
+                  <div className="moves" ref={list}>
+                    {game.moves.length === 0 ? (
+                      <p>Пока нет ходов</p>
+                    ) : (
+                      game.moves.map(
+                        (m, i) =>
+                          i % 2 === 0 && (
+                            <div key={i}>
+                              <small>{i / 2 + 1}.</small>
+                              {game.moves.slice(i, i + 2).map((v, j) => (
+                                <button
+                                  className={view === i + j + 1 ? "lime" : ""}
+                                  key={j}
+                                  onClick={() =>
+                                    review(
+                                      i + j + 1 === game.moves.length
+                                        ? null
+                                        : i + j + 1,
+                                    )
+                                  }
+                                >
+                                  {v}
+                                </button>
+                              ))}
+                            </div>
+                          ),
+                      )
+                    )}
+                  </div>
+                  <div className="controls">
+                    {[ChevronFirst, ChevronLeft, ChevronRight, ChevronLast].map(
+                      (Icon, i) => (
+                        <button
+                          key={i}
+                          aria-label={["Начало", "Назад", "Вперёд", "Конец"][i]}
+                          onClick={() =>
+                            review(
+                              [
+                                0,
+                                Math.max(0, view - 1),
+                                view + 1 >= game.moves.length ? null : view + 1,
+                                null,
+                              ][i],
+                            )
+                          }
+                        >
+                          <Icon />
+                        </button>
+                      ),
+                    )}
+                  </div>
+                  {index !== null && (
+                    <button className="secondary" onClick={() => review(null)}>
+                      К последнему ходу
+                    </button>
+                  )}
+                  {game.result ? (
+                    <button className="primary" onClick={quit}>
+                      Новая партия
+                    </button>
+                  ) : (
+                    <>
+                      {!game.local && (
+                        <>
+                          <button
+                            className="secondary"
+                            onClick={() => run("draw")}
+                          >
+                            <Handshake />
+                            {game.offer === user.id
+                              ? "Отозвать предложение"
+                              : game.offer
+                                ? "Принять ничью"
+                                : "Предложить ничью"}
+                          </button>
+                          {game.offer && game.offer !== user.id && (
+                            <button onClick={() => run("decline")}>
+                              Отклонить
+                            </button>
+                          )}
+                        </>
+                      )}
+                      <button
+                        className="secondary"
+                        onClick={() => show("confirm")}
+                      >
+                        <Flag />
+                        Сдаться
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </section>
+          </main>
+        )}
       </div>
       {invitations.length > 0 && !modal && !active && !game && (
         <button className="invite" onClick={() => show("friends")}>
@@ -779,8 +858,55 @@ function App() {
                 <X />
               </button>
             </header>
-            {modal === "settings" ? (
+            {modal === "time" ? (
+              <div className="options">
+                {modes.map((row, i) => {
+                  const Icon = [Zap, Flame, Timer][i];
+                  return (
+                    <div key={i} className={"mode speed" + i}>
+                      <h3>
+                        <Icon />
+                        {["Пуля", "Блиц", "Рапид"][i]}
+                      </h3>
+                      <div className="times">
+                        {row.map((t) => (
+                          <button
+                            key={t}
+                            className={t === mode ? "picked" : ""}
+                            onClick={() => {
+                              pick(t);
+                              show("");
+                            }}
+                          >
+                            {fmt(t)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : modal === "settings" ? (
               <>
+                <div data-music className="musicSettings">
+                  <Switch v={music} set={changeMusic}>
+                    Музыка
+                  </Switch>
+                  {music && (
+                    <input
+                      type="range"
+                      aria-label="Громкость музыки"
+                      min="0.05"
+                      max="1"
+                      step="0.05"
+                      value={volume}
+                      onChange={(e) => setVolume(Number(e.target.value))}
+                    />
+                  )}
+                </div>
+                <Switch v={banter} set={switchBanter}>
+                  Подколы после поражения
+                </Switch>
                 <Switch v={sound} set={switchSound}>
                   Звук ходов
                 </Switch>
@@ -789,13 +915,13 @@ function App() {
                 </Switch>
                 <h3>Цвет доски</h3>
                 <div className="times">
-                  {["sage", "ocean", "wood"].map((t, i) => (
+                  {["ash", "sage", "ocean", "wood"].map((t, i) => (
                     <button
                       key={t}
                       className={t === theme ? "picked" : ""}
                       onClick={() => setTheme(t)}
                     >
-                      {["Зелёный", "Синий", "Орех"][i]}
+                      {["Графит", "Мох", "Синий", "Орех"][i]}
                     </button>
                   ))}
                 </div>
@@ -830,7 +956,7 @@ function App() {
               </>
             ) : modal === "info" ? (
               <p>
-                Новые игроки начинают с 1200 Эло. Победа над более сильным
+                Новые игроки начинают со 167 Эло. Победа над более сильным
                 соперником приносит больше очков. Ничьи тоже учитываются. В
                 тренировочных партиях и играх без рейтинга Эло не меняется.
               </p>
@@ -871,30 +997,100 @@ function App() {
     </>
   );
 }
+function quip(game) {
+  const lines = [
+    "Шахматная школа звонила. Просит не упоминать её в профиле.",
+    "Не, ну ты хорош был. Особенно когда расставлял фигуры.",
+    "Король подал заявку на смену игрока.",
+    "Тактика огонь. Сгорела вся позиция.",
+    "Красиво разыграл дебют. Жаль, за соперника.",
+    "Это был гамбит? А что ты получил за всю доску?",
+    "Конь в шоке. Он-то думал, вы в одной команде.",
+  ];
+  if (game.reason === "Время вышло")
+    return "Пока ты думал, твой конь успел окончить универ.";
+  return lines[parseInt(game.id.slice(0, 5), 16) % lines.length];
+}
+function SignIn({ show, fail, sync }) {
+  const [create, creating] = state(true),
+    [pending, submit] = state(false);
+  const [login, typing] = state(""),
+    [password, secret] = state("");
+  return (
+    <form
+      className="signin"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (pending) return;
+        submit(true);
+        try {
+          await request(create ? "register" : "login", { login, password });
+          const res = await request("sync");
+          if (!res.me)
+            throw Error("Включите cookie для этого сайта, чтобы войти");
+          await sync();
+          show("");
+        } catch (e) {
+          fail(e);
+        } finally {
+          submit(false);
+        }
+      }}
+    >
+      <div className="tabs">
+        {["Регистрация", "Вход"].map((v, i) => (
+          <button
+            type="button"
+            key={v}
+            onClick={() => creating(i === 0)}
+            className={create === (i === 0) ? "chosen" : ""}
+          >
+            {v}
+          </button>
+        ))}
+      </div>
+      <label>
+        Логин
+        <input
+          autoComplete="username"
+          placeholder="От 3 до 20 символов"
+          required
+          minLength={3}
+          maxLength={20}
+          value={login}
+          autoCapitalize="none"
+          onChange={(e) => typing(e.target.value)}
+        />
+      </label>
+      <label>
+        Пароль
+        <input
+          autoComplete={create ? "new-password" : "current-password"}
+          type="password"
+          required
+          minLength={10}
+          maxLength={128}
+          placeholder="Минимум 10 символов"
+          value={password}
+          onChange={(e) => secret(e.target.value)}
+        />
+      </label>
+      {create && (
+        <small>
+          Логин станет первым ником. Сохрани пароль в браузере — восстановление
+          по почте пока недоступно.
+        </small>
+      )}
+      <button type="submit" className="primary" disabled={pending}>
+        {pending ? "Секунду…" : create ? "Создать аккаунт" : "Войти"}
+      </button>
+    </form>
+  );
+}
 function Profile({ me, user, show, sync, message, fail }) {
   const [name, rename] = state(user.name),
     [avatar, select] = state(user.avatar);
-  if (!me)
-    return (
-      <div className="signin">
-        <Logo />
-        <p>
-          Войдите через ChatGPT для онлайн-игры, рейтинга, друзей и сообщений.
-          Другие игроки увидят только игровой профиль.
-        </p>
-        <a
-          className="primary"
-          href="/signin-with-chatgpt?return_to=%2F"
-          target="_top"
-        >
-          <LogIn />
-          Войти через ChatGPT
-        </a>
-        <button className="secondary" onClick={() => show("")}>
-          Вернуться к доске
-        </button>
-      </div>
-    );
+  if (!me) return <SignIn show={show} fail={fail} sync={sync} />;
   return (
     <>
       <div className="person">
@@ -962,13 +1158,49 @@ function Profile({ me, user, show, sync, message, fail }) {
       >
         Сохранить
       </button>
-      <a
+      {!me.wins && !me.losses && !me.draws && (
+        <details>
+          <summary>Отменить регистрацию</summary>
+          <p>Пустой профиль и доступ к нему будут удалены навсегда.</p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await request("cancelRegistration", {
+                  password: e.currentTarget.elements.password.value,
+                });
+                window.location.reload();
+              } catch (err) {
+                fail(err);
+              }
+            }}
+          >
+            <input
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              placeholder="Повтори пароль"
+            />
+            <button className="secondary" type="submit">
+              Удалить пустой профиль
+            </button>
+          </form>
+        </details>
+      )}
+      <button
         className="logout"
-        href="/signout-with-chatgpt?return_to=%2F"
-        target="_top"
+        onClick={async () => {
+          try {
+            await request("logout");
+            window.location.reload();
+          } catch (e) {
+            fail(e);
+          }
+        }}
       >
         Выйти
-      </a>
+      </button>
     </>
   );
 }
@@ -1450,3 +1682,8 @@ function Ranking({ history, me, fail, apply, active, q, show }) {
   );
 }
 createRoot(document.querySelector("#root")).render(<App />);
+
+if ("serviceWorker" in navigator)
+  window.addEventListener("load", () =>
+    navigator.serviceWorker.register("/sw.js").catch(() => {}),
+  );

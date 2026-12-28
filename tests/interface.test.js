@@ -24,6 +24,8 @@ async function open(auth) {
   const w = dom.window,
     d = w.document;
   w.AbortSignal = AbortSignal;
+  w.HTMLMediaElement.prototype.play = async () => {};
+  w.HTMLMediaElement.prototype.pause = () => {};
   w.fetch = async (path, init) =>
     api(new Request("https://test" + path, init), db, auth);
   w.eval(script);
@@ -48,11 +50,11 @@ async function open(auth) {
 test("guest board, bot, move and reply, resign, login", async () => {
   const { w, d, press, find, byText } = await open(null);
   try {
-    assert.equal(d.querySelectorAll(".piece").length, 32);
+    assert.equal(d.querySelectorAll(".type").length, 3);
     await press(".primary");
-    assert.ok(find(".signin a"));
+    assert.ok(find(".signin input"));
     await press(".dialog header button");
-    await byText("С ботом");
+    await press(".t2");
     await press(".primary");
     await press("[aria-label=e2]");
     assert.equal(d.querySelectorAll(".dot").length, 2);
@@ -61,8 +63,9 @@ test("guest board, bot, move and reply, resign, login", async () => {
     assert.equal(d.querySelectorAll(".moves button").length, 2);
     await byText("Сдаться");
     await press(".dialog .primary");
+    assert.ok(find(".roast"));
     await press(".match .primary");
-    assert.ok(find(".setup"));
+    assert.ok(find(".lobby"));
   } finally {
     w.close();
   }
@@ -129,5 +132,20 @@ test("friends by ID, message and reply in the UI", async () => {
   } finally {
     a.w.close();
     b.w.close();
+  }
+});
+test("new lobby changes clock, music and banter settings", async () => {
+  const { w, press, find, byText } = await open(null);
+  try {
+    await press(".setTime");
+    await byText("3 мин");
+    assert.ok(find(".setTime").textContent.includes("3 мин"));
+    await press(".sound");
+    assert.equal(w.localStorage.getItem("arenaMusic"), "false");
+    await press('[aria-label="Настройки"]');
+    await byText("Подколы после поражения");
+    assert.equal(w.localStorage.getItem("banter"), "false");
+  } finally {
+    w.close();
   }
 });

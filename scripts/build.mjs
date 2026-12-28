@@ -12,6 +12,10 @@ const bundle = async (entry, opts = {}) =>
       ...opts,
     })
   ).outputFiles[0].text;
+const binary = (name, mime) => {
+  const data = readFileSync("assets/" + name);
+  return [data.toString("base64"), mime, data.length];
+};
 const html = readFileSync("src/index.html", "utf8");
 const js = await bundle("src/client.jsx"),
   css = await bundle("src/style.css");
@@ -26,6 +30,14 @@ const worker = await bundle("src/worker.js", {
       "const assets=" +
       JSON.stringify({
         "/": [html, "text/html"],
+        "/arena.mp3": binary("arena.mp3", "audio/mpeg"),
+        "/icon-192.png": binary("icon-192.png", "image/png"),
+        "/icon-512.png": binary("icon-512.png", "image/png"),
+        "/manifest.webmanifest": [
+          readFileSync("src/manifest.webmanifest", "utf8"),
+          "application/manifest+json",
+        ],
+        "/sw.js": [readFileSync("src/sw.js", "utf8"), "text/javascript"],
         "/app.js": [js, "text/javascript"],
         "/style.css": [css, "text/css"],
       }) +

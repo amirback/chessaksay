@@ -12,10 +12,7 @@ export const times = [
   "30+0",
 ];
 const fields = "id,name,avatar,elo,wins,losses,draws,seen";
-class Invalid extends Error {}
-function requireThat(ok, error = "Недопустимое действие") {
-  if (!ok) throw new Invalid(error);
-}
+import { authenticate, Invalid, requireThat } from "./auth.js";
 const uid = () => crypto.randomUUID();
 const rand = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
@@ -28,20 +25,36 @@ async function handle(db, auth, data) {
   const all = async (...args) => (await sql(...args).all()).results;
   const run = (...args) => sql(...args).run();
   const player = (id) =>
-    first("SELECT " + fields + " FROM players WHERE id=?", id);
+    first("SELECT " + fields + " FROM players WHERE season=1 AND id=?", id);
+  if (op === "logout" || op === "cancelRegistration") return { me: null, contacts: [] };
   if (op === "top") {
     const start = Math.min(100000, Math.max(0, Number(data.start) | 0));
     return {
       list: await all(
         "SELECT " +
           fields +
-          " FROM players ORDER BY elo DESC,id LIMIT 51 OFFSET ?",
+          " FROM players WHERE season=1 ORDER BY elo DESC,id LIMIT 51 OFFSET ?",
         start,
       ),
     };
   }
   if (!auth && op === "sync") return { me: null, contacts: [] };
   requireThat(auth, "Войдите, чтобы продолжить");
+  if (op === "pulse") {
+    const state = await first(
+      "SELECT g.rev,g.stamp,g.turn,g.wt,g.bt FROM players p JOIN games g ON g.id=p.active WHERE p.auth=? AND g.id=?",
+      auth,
+      String(data.gid),
+    );
+    if (
+      state &&
+      state.rev === data.rev &&
+      now - state.stamp < state[state.turn + "t"]
+    )
+      return { unchanged: true };
+    data.op = "sync";
+    return handle(db, auth, data);
+  }
   let me = await first(
     "SELECT " + fields + ",active FROM players WHERE auth=?",
     auth,
@@ -50,10 +63,10 @@ async function handle(db, auth, data) {
     for (let i = 0; i < 4 && !me; i++) {
       const id = 10000000 + (rand() % 90000000);
       await run(
-        "INSERT OR IGNORE INTO players(id,auth,name,avatar,seen) VALUES(?,?,?,?,?)",
+        "INSERT OR IGNORE INTO players(id,auth,name,avatar,seen,elo,season) VALUES(?,?,?,?,?,167,1)",
         id,
         auth,
-        "Horse" + String(id).slice(-5),
+        data.initialName || "Horse" + String(id).slice(-5),
         0,
         now,
       );
@@ -85,7 +98,7 @@ async function handle(db, auth, data) {
     return g;
   };
   async function present(g) {
-    const { rev, positions, ...rest } = g;
+    const { positions, ...rest } = g;
     return { ...rest, white: await player(g.w), black: await player(g.b) };
   }
   async function play(g, action) {
@@ -487,11 +500,22 @@ export async function api(request, db, auth) {
         (!request.headers.get("origin") ||
           new URL(request.headers.get("origin")).host === url.host),
     );
+    requireThat(Number(request.headers.get("content-length") || 0) < 65000);
     const raw = await request.text();
     requireThat(raw.length < 15000);
+    const data = JSON.parse(raw);
+    requireThat(data && typeof data.op === "string");
+    const headers = new Headers({ "Cache-Control": "no-store" });
+    if (auth === undefined)
+      auth = await authenticate(request, db, data, headers);
+    delete data.initialName;
+    if (data.op === "register" || data.op === "login") {
+      data.initialName = data.login.trim().normalize("NFC");
+      data.op = "sync";
+    }
     return Response.json(
-      { ...(await handle(db, auth, JSON.parse(raw))), now: Date.now() },
-      { headers: { "Cache-Control": "no-store" } },
+      { ...(await handle(db, auth, data)), now: Date.now() },
+      { headers },
     );
   } catch (e) {
     if (!(e instanceof Invalid)) console.error(e);
