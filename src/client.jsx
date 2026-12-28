@@ -1078,7 +1078,7 @@ function congratulate(game) {
   if (game.reason !== "Мат")
     return "Белый флаг на доске. Соперник сдался, победа твоя!";
   const lines = [
-    "За мат в Казахстане 69к штраф, если чё)) Шутка. Тут за него Эло дают.",
+    "За мат в Казахстане 69к штраф, если чё)) Шучу, это ж шахматы.",
     "Не матерись ты так много, у него уже короля нет))",
     "Он просил без мата. Ты, блин, даже на доске не сдержался.",
     "Охренеть, какой мат! Ты хоть сам понял, что сделал?",
@@ -1520,7 +1520,8 @@ function Chats({ players, chat, openChat, me, join, show, fail }) {
     [more, load] = state(false);
   const log = useRef(),
     user = players.find((p) => p.id === chat?.id),
-    sending = useRef(false);
+    sending = useRef(Promise.resolve()),
+    sentAt = useRef(0);
   const time = (t) =>
     new Date(t).toLocaleTimeString("ru", {
       hour: "2-digit",
@@ -1707,8 +1708,7 @@ function Chats({ players, chat, openChat, me, join, show, fail }) {
         className="search"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!body.trim() || sending.current) return;
-          sending.current = true;
+          if (!body.trim()) return;
           const clientId = crypto.randomUUID(),
             text = body,
             recipient = user.id;
@@ -1728,12 +1728,20 @@ function Chats({ players, chat, openChat, me, join, show, fail }) {
           requestAnimationFrame(() => {
             if (log.current) log.current.scrollTop = log.current.scrollHeight;
           });
-          try {
-            const { messages } = await request("send", {
+          const job = sending.current.then(async () => {
+            const delay = sentAt.current + 375 - Date.now();
+            if (delay > 0)
+              await new Promise((resolve) => setTimeout(resolve, delay));
+            sentAt.current = Date.now();
+            return request("send", {
               other: recipient,
               body: text,
               clientId,
             });
+          });
+          sending.current = job.catch(() => {});
+          try {
+            const { messages } = await job;
             if (peer.current === recipient) merge(messages);
           } catch (err) {
             if (peer.current === recipient) {
@@ -1743,8 +1751,6 @@ function Chats({ players, chat, openChat, me, join, show, fail }) {
               type((v) => (v ? text + " " + v : text));
               fail(err);
             }
-          } finally {
-            sending.current = false;
           }
         }}
       >

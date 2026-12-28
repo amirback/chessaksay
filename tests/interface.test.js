@@ -89,8 +89,19 @@ test("two profiles meet and make a move", async () => {
       .querySelector(".portrait i")
       ? [a, b]
       : [b, a];
+    let confirmed = false;
+    const normal = white.w.fetch;
+    white.w.fetch = async (path, init) => {
+      if (JSON.parse(init.body).op === "move") {
+        await wait(300);
+        confirmed = true;
+      }
+      return normal(path, init);
+    };
     await white.press("[aria-label=e2]");
     await white.press("[aria-label=e4]");
+    assert.equal(confirmed, false);
+    assert.equal(white.find(".moves button").textContent, "e4");
     await wait(1450);
     assert.equal(black.find(".moves button")?.textContent, "e4");
     await black.byText("Сдаться");
@@ -127,9 +138,25 @@ test("friends by ID, message and reply in the UI", async () => {
     await a.press("nav button:nth-child(3)");
     await a.press(".dialog .person");
     assert.ok(a.find(".bubble").textContent.includes("Давай сыграем?"));
+    const normal = a.w.fetch;
+    let sent = false;
+    a.w.fetch = async (path, init) => {
+      if (JSON.parse(init.body).op === "send") {
+        await wait(200);
+        sent = true;
+      }
+      return normal(path, init);
+    };
     input(a, "input", "Да!");
     await a.press('[aria-label="Отправить"]');
     assert.ok(a.find(".bubble.out").textContent.includes("Да!"));
+    assert.equal(sent, false);
+    input(a, "input", "Начинай");
+    await a.press('[aria-label="Отправить"]');
+    assert.equal(a.d.querySelectorAll(".bubble.out").length, 2);
+    await wait(1050);
+    assert.equal(b.d.querySelectorAll(".bubble:not(.out)").length, 2);
+    assert.equal(a.d.querySelectorAll(".bubble.out").length, 2);
   } finally {
     a.w.close();
     b.w.close();

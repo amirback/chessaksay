@@ -48,7 +48,7 @@ async function rate(db, scope, n, seconds) {
     .first();
   requireThat(r.counter <= n, "Слишком много попыток. Попробуйте позже.");
 }
-export async function authenticate(req, db, data, headers) {
+export async function authenticate(req, db, data, headers, session) {
   const { op } = data;
   const now = Date.now();
   const raw = req.headers
@@ -183,12 +183,15 @@ export async function authenticate(req, db, data, headers) {
     return owner;
   }
   if (!token || op === "top") return null;
-  return (
-    (
-      await db
-        .prepare("SELECT owner FROM sessions WHERE token=? AND expires>?")
-        .bind(token, now)
-        .first()
-    )?.owner ?? null
-  );
+  const match = await db
+    .prepare(
+      `SELECT s.owner,p.id,p.name,p.avatar,p.elo,p.wins,p.losses,p.draws,p.seen,p.city,p.active
+   FROM sessions s JOIN players p ON p.auth=s.owner WHERE s.token=? AND s.expires>?`,
+    )
+    .bind(token, now)
+    .first();
+  if (!match) return null;
+  const { owner, ...me } = match;
+  session.me = me;
+  return owner;
 }

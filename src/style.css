@@ -1250,7 +1250,7 @@ nav button svg {
   nav button svg {
     display: none;
   }
-  .account:has(.avatar) span:not(.avatar) {
+  .account:has(.avatar) > span:not(.avatar) {
     display: none;
   }
 }

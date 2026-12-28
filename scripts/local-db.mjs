@@ -18,6 +18,7 @@ export function database(path = ":memory:") {
       const stmt = db.prepare(query);
       let args = [];
       return {
+        rows: stmt.columns().length > 0,
         bind(...values) {
           args = values;
           return this;
@@ -30,7 +31,7 @@ export function database(path = ":memory:") {
     batch(list) {
       db.exec("BEGIN");
       try {
-        const r = list.map((x) => x.run());
+        const r = list.map((x) => (x.rows ? x.all() : x.run()));
         db.exec("COMMIT");
         return r;
       } catch (e) {

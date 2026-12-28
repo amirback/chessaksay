@@ -19,7 +19,20 @@ const rand = () => crypto.getRandomValues(new Uint32Array(1))[0];
 const keyForName = (value) =>
   String(value).trim().normalize("NFKC").toLowerCase();
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function handle(db, auth, data, signal) {
+const playerJSON = (prefix) =>
+  "json_object(" +
+  fields
+    .split(",")
+    .map((f) => "'" + f + "'," + prefix + "." + f)
+    .join(",") +
+  ")";
+const gameSQL =
+  "SELECT g.*," +
+  playerJSON("w") +
+  " AS white," +
+  playerJSON("b") +
+  " AS black FROM games g JOIN players w ON g.w=w.id JOIN players b ON g.b=b.id WHERE g.id=? AND (g.w=? OR g.b=?)";
+async function handle(db, auth, data, signal, identity) {
   const { op } = data,
     now = Date.now();
   const sql = (query, ...args) =>
@@ -44,29 +57,12 @@ async function handle(db, auth, data, signal) {
   }
   if (!auth && op === "sync") return { me: null, contacts: [] };
   requireThat(auth, "Войдите, чтобы продолжить");
-  if (op === "pulse") {
-    // A bounded wait fits within a Worker request and avoids a round trip per check.
-    for (let n = 0; n < (data.wait ? 14 : 1); n++) {
-      if (n) await sleep(230);
-      if (signal?.aborted) return { unchanged: true };
-      const current = await first(
-        "SELECT g.rev,g.stamp,g.turn,g.wt,g.bt FROM players p JOIN games g ON g.id=p.active WHERE p.auth=? AND g.id=?",
-        auth,
-        String(data.gid),
-      );
-      if (
-        !current ||
-        current.rev !== data.rev ||
-        Date.now() - current.stamp >= current[current.turn + "t"]
-      )
-        return handle(db, auth, { op: "game", gid: data.gid }, signal);
-    }
-    return { unchanged: true };
-  }
-  let me = await first(
-    "SELECT " + fields + ",active FROM players WHERE auth=?",
-    auth,
-  );
+  let me =
+    identity ??
+    (await first(
+      "SELECT " + fields + ",active FROM players WHERE auth=?",
+      auth,
+    ));
   if (!me) {
     for (let i = 0; i < 4 && !me; i++) {
       const id = 10000000 + (rand() % 90000000);
@@ -95,35 +91,27 @@ async function handle(db, auth, data, signal) {
       (await relation())?.status === "ok",
       "Сначала добавьте игрока в друзья",
     );
-  const readGame = async (gid) => {
-    const g = await first(
-      "SELECT * FROM games WHERE id=? AND (w=? OR b=?)",
-      gid,
-      id,
-      id,
-    );
-    requireThat(g, "Партия не найдена");
-    g.moves = JSON.parse(g.moves);
-    return g;
-  };
+  function decodeGame(row) {
+    requireThat(row, "Партия не найдена");
+    return {
+      ...row,
+      moves: JSON.parse(row.moves),
+      white: JSON.parse(row.white),
+      black: JSON.parse(row.black),
+    };
+  }
+  const readGame = async (gid) => decodeGame(await first(gameSQL, gid, id, id));
   async function present(g) {
     const { positions, ...rest } = g;
-    const both = await all(
-      "SELECT " + fields + " FROM players WHERE id IN (?,?)",
-      g.w,
-      g.b,
-    );
-    return {
-      ...rest,
-      white: both.find((p) => p.id === g.w),
-      black: both.find((p) => p.id === g.b),
-    };
+    return rest;
   }
   async function play(g, action) {
     if (g.result) return g;
     const color = g.turn,
       clock = color + "t",
-      left = g[clock] - Math.max(0, now - g.stamp),
+      left =
+        g[clock] -
+        Math.max(0, (action === "pulse" ? Date.now() : now) - g.stamp),
       opp = color === "w" ? "b" : "w";
     if (left <= 0) {
       g[clock] = 0;
@@ -199,8 +187,8 @@ async function handle(db, auth, data, signal) {
     if (g.result) {
       if (action !== "move" || left <= 0) g[clock] = Math.max(0, left);
       g.stamp = now;
-      const w = await player(g.w),
-        b = await player(g.b);
+      const w = g.white,
+        b = g.black;
       const score = g.result === "w" ? 1 : g.result === "d" ? 0.5 : 0;
       g.delta = g.rated
         ? Math.round(32 * (score - 1 / (1 + 10 ** ((b.elo - w.elo) / 400))))
@@ -208,6 +196,9 @@ async function handle(db, auth, data, signal) {
       for (const c of ["w", "b"]) {
         const stat =
           g.result === "d" ? "draws" : g.result === c ? "wins" : "losses";
+        const profile = c === "w" ? w : b;
+        profile.elo += c === "w" ? g.delta : -g.delta;
+        profile[stat]++;
         batch.push(
           sql(
             "UPDATE players SET active=NULL,elo=elo+?," +
@@ -255,6 +246,28 @@ async function handle(db, auth, data, signal) {
       return latest;
     }
     return g;
+  }
+  if (op === "pulse") {
+    const pollSQL =
+      gameSQL +
+      " AND (g.rev<>? OR g.result IS NOT NULL OR g.stamp+CASE g.turn WHEN 'w' THEN g.wt ELSE g.bt END<=?)";
+    for (let i = 0; i < (data.wait ? 14 : 1); i++) {
+      if (i) await sleep(230);
+      if (signal?.aborted) break;
+      const changed = await first(
+        pollSQL,
+        String(data.gid),
+        id,
+        id,
+        String(data.rev),
+        Date.now(),
+      );
+      if (changed)
+        return {
+          game: await present(await play(decodeGame(changed), "pulse")),
+        };
+    }
+    return { unchanged: true };
   }
   if (["move", "resign", "draw", "decline", "game"].includes(op)) {
     return { game: await present(await play(await readGame(data.gid), op)) };
@@ -391,27 +404,25 @@ async function handle(db, auth, data, signal) {
       else requireThat(false);
       return { rel: await relation() };
     }
-    await friend();
     if (op === "messages" && data.wait && !data.before) {
       for (let n = 0; n < 14; n++) {
         if (n) await sleep(230);
         if (signal?.aborted) return { unchanged: true };
-        const latest = await first(
-          "SELECT id,opened FROM messages WHERE a=? AND b=? ORDER BY id DESC LIMIT 1",
+        const row = await first(
+          "SELECT f.status,m.id,m.opened FROM friends f LEFT JOIN messages m ON m.id=(SELECT id FROM messages WHERE a=f.a AND b=f.b ORDER BY id DESC LIMIT 1) WHERE f.a=? AND f.b=?",
           a,
           b,
         );
-        if (
-          (latest?.id || 0) !== data.after ||
-          (latest?.opened || 0) !== data.opened
-        )
+        requireThat(row?.status === "ok", "Чат недоступен");
+        if ((row.id || 0) !== data.after || (row.opened || 0) !== data.opened)
           break;
         if (n === 13) return { unchanged: true };
       }
-      await friend();
     }
+    const batch = [sql("SELECT status FROM friends WHERE a=? AND b=?", a, b)];
+    let clientId = null;
     if (op === "send") {
-      const clientId =
+      clientId =
         typeof data.clientId === "string" &&
         /^[a-f0-9-]{36}$/.test(data.clientId)
           ? data.clientId
@@ -421,7 +432,7 @@ async function handle(db, auth, data, signal) {
         body && body.length <= 2000,
         "Сообщение должно содержать от 1 до 2000 символов",
       );
-      const r = await db.batch([
+      batch.push(
         sql(
           "INSERT OR IGNORE INTO messages(a,b,sender,body,sent,client_id) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM players WHERE id=? AND lastSend<?) AND EXISTS(SELECT 1 FROM friends WHERE a=? AND b=? AND status='ok')",
           a,
@@ -436,40 +447,47 @@ async function handle(db, auth, data, signal) {
           b,
         ),
         sql(
-          "UPDATE players SET lastSend=? WHERE id=? AND lastSend<?",
+          "UPDATE players SET lastSend=? WHERE id=? AND lastSend<? AND changes()=1",
           now,
           id,
           now - 350,
         ),
-      ]);
-      if (!r[0].meta.changes)
-        requireThat(
-          clientId &&
-            (await first(
-              "SELECT id FROM messages WHERE sender=? AND client_id=? AND a=? AND b=?",
-              id,
-              clientId,
-              a,
-              b,
-            )),
-          "Слишком быстро. Повторите отправку",
-        );
+      );
     }
     if (!data.before)
-      await run(
-        "UPDATE messages SET opened=1 WHERE a=? AND b=? AND sender=? AND opened=0",
-        a,
-        b,
-        other,
+      batch.push(
+        sql(
+          "UPDATE messages SET opened=1 WHERE a=? AND b=? AND sender=? AND opened=0 AND EXISTS(SELECT 1 FROM friends WHERE a=? AND b=? AND status='ok')",
+          a,
+          b,
+          other,
+          a,
+          b,
+        ),
       );
-    return {
-      messages: await all(
-        "SELECT id,body,sent,sender,opened,client_id FROM messages WHERE a=? AND b=? AND id<? ORDER BY id DESC LIMIT 50",
+    batch.push(
+      sql(
+        "SELECT id,body,sent,sender,opened,client_id FROM messages WHERE a=? AND b=? AND id<? AND EXISTS(SELECT 1 FROM friends WHERE a=? AND b=? AND status='ok') ORDER BY id DESC LIMIT 50",
         a,
         b,
         Number(data.before) || Number.MAX_SAFE_INTEGER,
+        a,
+        b,
       ),
-    };
+    );
+    const r = await db.batch(batch);
+    requireThat(
+      r[0].results[0]?.status === "ok",
+      "Сначала добавьте игрока в друзья",
+    );
+    const messages = r.at(-1).results;
+    if (op === "send" && !r[1].meta.changes)
+      requireThat(
+        clientId &&
+          messages.some((m) => m.sender === id && m.client_id === clientId),
+        "Слишком быстро. Повторите отправку",
+      );
+    return { messages };
   }
   const cutoff = now - 30000;
   if (op === "queue") {
@@ -611,15 +629,19 @@ export async function api(request, db, auth) {
     const data = JSON.parse(raw);
     requireThat(data && typeof data.op === "string");
     const headers = new Headers({ "Cache-Control": "no-store" });
+    const session = {};
     if (auth === undefined)
-      auth = await authenticate(request, db, data, headers);
+      auth = await authenticate(request, db, data, headers, session);
     delete data.initialName;
     if (data.op === "register" || data.op === "login") {
       data.initialName = data.login.trim().normalize("NFC");
       data.op = "sync";
     }
     return Response.json(
-      { ...(await handle(db, auth, data, request.signal)), now: Date.now() },
+      {
+        ...(await handle(db, auth, data, request.signal, session.me)),
+        now: Date.now(),
+      },
       { headers },
     );
   } catch (e) {
