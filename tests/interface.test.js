@@ -1,0 +1,133 @@
+import { JSDOM } from "jsdom";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { database } from "../scripts/local-db.mjs";
+import { api } from "../src/api.js";
+import { build } from "esbuild";
+import { readFileSync } from "node:fs";
+const script = (
+  await build({
+    entryPoints: ["src/client.jsx"],
+    bundle: true,
+    write: false,
+    define: { "process.env.NODE_ENV": '"production"' },
+  })
+).outputFiles[0].text;
+const db = database();
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function open(auth) {
+  const dom = new JSDOM(readFileSync("src/index.html", "utf8"), {
+    url: "https://test/",
+    pretendToBeVisual: true,
+    runScripts: "outside-only",
+  });
+  const w = dom.window,
+    d = w.document;
+  w.AbortSignal = AbortSignal;
+  w.fetch = async (path, init) =>
+    api(new Request("https://test" + path, init), db, auth);
+  w.eval(script);
+  await wait(80);
+  const find = (sel) => d.querySelector(sel);
+  const press = async (sel) => {
+    const el = find(sel);
+    assert.ok(el, sel + " missing in " + d.body.textContent);
+    el.click();
+    await wait(40);
+  };
+  const byText = async (s) => {
+    const el = [...d.querySelectorAll("button")].find(
+      (b) => b.textContent === s,
+    );
+    assert.ok(el, s + " missing in " + d.body.textContent);
+    el.click();
+    await wait(45);
+  };
+  return { w, d, find, press, byText };
+}
+test("guest board, bot, move and reply, resign, login", async () => {
+  const { w, d, press, find, byText } = await open(null);
+  try {
+    assert.equal(d.querySelectorAll(".piece").length, 32);
+    await press(".primary");
+    assert.ok(find(".signin a"));
+    await press(".dialog header button");
+    await byText("С ботом");
+    await press(".primary");
+    await press("[aria-label=e2]");
+    assert.equal(d.querySelectorAll(".dot").length, 2);
+    await press("[aria-label=e4]");
+    await wait(780);
+    assert.equal(d.querySelectorAll(".moves button").length, 2);
+    await byText("Сдаться");
+    await press(".dialog .primary");
+    await press(".match .primary");
+    assert.ok(find(".setup"));
+  } finally {
+    w.close();
+  }
+});
+test("two profiles meet and make a move", async () => {
+  const a = await open("abc"),
+    b = await open("xyz");
+  try {
+    await a.press(".primary");
+    await b.press(".primary");
+    await wait(1450);
+    assert.ok(
+      a.find(".match"),
+      a.d.body.textContent + " AND " + b.d.body.textContent,
+    );
+    assert.ok(b.find(".match"));
+    const [white, black] = a
+      .find(".running")
+      .closest(".player")
+      .querySelector(".portrait i")
+      ? [a, b]
+      : [b, a];
+    await white.press("[aria-label=e2]");
+    await white.press("[aria-label=e4]");
+    await wait(1450);
+    assert.equal(black.find(".moves button")?.textContent, "e4");
+    await black.byText("Сдаться");
+    await black.press(".dialog .primary");
+    await wait(1500);
+    assert.equal(white.find("h1").textContent, "Победа");
+  } finally {
+    a.w.close();
+    b.w.close();
+  }
+});
+test("friends by ID, message and reply in the UI", async () => {
+  const a = await open("fox"),
+    b = await open("cat");
+  function input(user, selector, text) {
+    const el = user.find(selector);
+    Object.getOwnPropertyDescriptor(
+      user.w.HTMLInputElement.prototype,
+      "value",
+    ).set.call(el, text);
+    el.dispatchEvent(new user.w.Event("input", { bubbles: true }));
+  }
+  try {
+    await a.byText("Друзья");
+    const id = b.find(".account small").textContent.split(" ")[1];
+    input(a, "input", id);
+    await a.press(".search button");
+    await a.byText("Добавить");
+    await b.byText("Друзья");
+    await b.byText("Принять");
+    await b.press('[title="Написать"]');
+    input(b, "input", "Давай сыграем?");
+    await b.press('[aria-label="Отправить"]');
+    await a.press("nav button:nth-child(3)");
+    await a.press(".dialog .person");
+    assert.ok(a.find(".bubble").textContent.includes("Давай сыграем?"));
+    input(a, "input", "Да!");
+    await a.press('[aria-label="Отправить"]');
+    assert.ok(a.find(".bubble.out").textContent.includes("Да!"));
+  } finally {
+    a.w.close();
+    b.w.close();
+  }
+});

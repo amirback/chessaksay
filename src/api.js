@@ -1,0 +1,505 @@
+import { Chess } from "chess.js";
+
+export const times = [
+  "1+0",
+  "1+1",
+  "2+1",
+  "3+0",
+  "3+2",
+  "5+0",
+  "10+0",
+  "15+10",
+  "30+0",
+];
+const fields = "id,name,avatar,elo,wins,losses,draws,seen";
+class Invalid extends Error {}
+function requireThat(ok, error = "Недопустимое действие") {
+  if (!ok) throw new Invalid(error);
+}
+const uid = () => crypto.randomUUID();
+const rand = () => crypto.getRandomValues(new Uint32Array(1))[0];
+
+async function handle(db, auth, data) {
+  const { op } = data,
+    now = Date.now();
+  const sql = (query, ...args) =>
+    args.length ? db.prepare(query).bind(...args) : db.prepare(query);
+  const first = (...args) => sql(...args).first();
+  const all = async (...args) => (await sql(...args).all()).results;
+  const run = (...args) => sql(...args).run();
+  const player = (id) =>
+    first("SELECT " + fields + " FROM players WHERE id=?", id);
+  if (op === "top") {
+    const start = Math.min(100000, Math.max(0, Number(data.start) | 0));
+    return {
+      list: await all(
+        "SELECT " +
+          fields +
+          " FROM players ORDER BY elo DESC,id LIMIT 51 OFFSET ?",
+        start,
+      ),
+    };
+  }
+  if (!auth && op === "sync") return { me: null, contacts: [] };
+  requireThat(auth, "Войдите, чтобы продолжить");
+  let me = await first(
+    "SELECT " + fields + ",active FROM players WHERE auth=?",
+    auth,
+  );
+  if (!me) {
+    for (let i = 0; i < 4 && !me; i++) {
+      const id = 10000000 + (rand() % 90000000);
+      await run(
+        "INSERT OR IGNORE INTO players(id,auth,name,avatar,seen) VALUES(?,?,?,?,?)",
+        id,
+        auth,
+        "Horse" + String(id).slice(-5),
+        0,
+        now,
+      );
+      me = await first(
+        "SELECT " + fields + ",active FROM players WHERE auth=?",
+        auth,
+      );
+    }
+  }
+  const id = me.id,
+    other = Number(data.other) || 0,
+    a = Math.min(id, other),
+    b = Math.max(id, other);
+  const relation = () => first("SELECT * FROM friends WHERE a=? AND b=?", a, b);
+  const friend = async () =>
+    requireThat(
+      (await relation())?.status === "ok",
+      "Сначала добавьте игрока в друзья",
+    );
+  const readGame = async (gid) => {
+    const g = await first(
+      "SELECT * FROM games WHERE id=? AND (w=? OR b=?)",
+      gid,
+      id,
+      id,
+    );
+    requireThat(g, "Партия не найдена");
+    g.moves = JSON.parse(g.moves);
+    return g;
+  };
+  async function present(g) {
+    const { rev, positions, ...rest } = g;
+    return { ...rest, white: await player(g.w), black: await player(g.b) };
+  }
+  async function play(g, action) {
+    if (g.result) return g;
+    const color = g.turn,
+      clock = color + "t",
+      left = g[clock] - Math.max(0, now - g.stamp),
+      opp = color === "w" ? "b" : "w";
+    if (left <= 0) {
+      g[clock] = 0;
+      const game = new Chess(g.fen || undefined);
+      const material = game
+        .board()
+        .flat()
+        .filter((p) => p?.color === opp && p.type !== "k");
+      g.result =
+        !material.length ||
+        (material.length === 1 &&
+          "bn".includes(material[0].type) &&
+          game.board().flat().filter(Boolean).length === 3)
+          ? "d"
+          : opp;
+      g.reason = "Время вышло";
+    } else if (action === "resign") {
+      g.result = g.w === id ? "b" : "w";
+      g.reason = "Сдача";
+    } else if (action === "draw") {
+      if (g.offer && g.offer !== id) {
+        g.result = "d";
+        g.reason = "По соглашению";
+      } else g.offer = g.offer ? null : id;
+    } else if (action === "decline") {
+      g.offer = null;
+    } else if (action === "move") {
+      requireThat(
+        g[color] === id && g.moves.length === data.ply,
+        "Дождитесь своего хода",
+      );
+      const board = new Chess(g.fen || undefined);
+      const key = () => board.fen().split(" ").slice(0, 4).join(" ");
+      let positions = JSON.parse(g.positions);
+      if (!positions.length) positions.push(key());
+      let m;
+      try {
+        m = board.move({
+          from: data.from,
+          to: data.to,
+          promotion: data.promotion || "q",
+        });
+      } catch {}
+      requireThat(m, "Так ходить нельзя");
+      g.moves.push(m.san);
+      g.fen = board.fen();
+      g.turn = opp;
+      if (m.captured || m.piece === "p") positions = [];
+      positions.push(key());
+      g.positions = JSON.stringify(positions);
+      g[clock] = left + Number(g.mode.split("+")[1]) * 1000;
+      g.stamp = now;
+      if (g.offer !== id) g.offer = null;
+      if (board.isCheckmate()) {
+        g.result = color;
+        g.reason = "Мат";
+      } else if (
+        board.isDraw() ||
+        positions.filter((p) => p === key()).length >= 3
+      ) {
+        g.result = "d";
+        g.reason = board.isStalemate()
+          ? "Пат"
+          : board.isInsufficientMaterial()
+            ? "Недостаточно фигур"
+            : board.isDrawByFiftyMoves()
+              ? "Правило 50 ходов"
+              : "Повторение позиции";
+      }
+    } else return g;
+    const rev = uid(),
+      batch = [];
+    if (g.result) {
+      if (action !== "move" || left <= 0) g[clock] = Math.max(0, left);
+      g.stamp = now;
+      const w = await player(g.w),
+        b = await player(g.b);
+      const score = g.result === "w" ? 1 : g.result === "d" ? 0.5 : 0;
+      g.delta = g.rated
+        ? Math.round(32 * (score - 1 / (1 + 10 ** ((b.elo - w.elo) / 400))))
+        : 0;
+      for (const c of ["w", "b"]) {
+        const stat =
+          g.result === "d" ? "draws" : g.result === c ? "wins" : "losses";
+        batch.push(
+          sql(
+            "UPDATE players SET active=NULL,elo=elo+?," +
+              stat +
+              "=" +
+              stat +
+              "+1 WHERE id=? AND active=? AND EXISTS(SELECT 1 FROM games WHERE id=? AND rev=?)",
+            c === "w" ? g.delta : -g.delta,
+            g[c],
+            g.id,
+            g.id,
+            rev,
+          ),
+        );
+      }
+    }
+    batch.unshift(
+      sql(
+        "UPDATE games SET rev=?,moves=?,fen=?,turn=?,positions=?,stamp=?,wt=?,bt=?,offer=?,result=?,reason=?,delta=? WHERE id=? AND rev=? AND result IS NULL",
+        rev,
+        JSON.stringify(g.moves),
+        g.fen,
+        g.turn,
+        g.positions,
+        g.stamp,
+        g.wt,
+        g.bt,
+        g.offer,
+        g.result,
+        g.reason,
+        g.delta,
+        g.id,
+        g.rev,
+      ),
+    );
+    const result = await db.batch(batch);
+    if (!result[0].meta.changes) {
+      const latest = await readGame(g.id);
+      if (
+        !latest.result &&
+        latest.moves.length === g.moves.length - 1 &&
+        action === "move"
+      )
+        throw new Invalid("Позиция изменилась. Повторите ход");
+      return latest;
+    }
+    return g;
+  }
+  if (["move", "resign", "draw", "decline", "game"].includes(op)) {
+    return { game: await present(await play(await readGame(data.gid), op)) };
+  }
+  if (op === "history")
+    return {
+      list: await all(
+        "SELECT g.id,g.w,g.b,g.stamp,g.mode,g.result,g.reason,g.delta,p.name,p.avatar FROM games g JOIN players p ON p.id=CASE WHEN g.w=? THEN g.b ELSE g.w END WHERE (g.w=? OR g.b=?) AND result IS NOT NULL ORDER BY stamp DESC LIMIT 100",
+        id,
+        id,
+        id,
+      ),
+    };
+  if (op === "profile") {
+    const name = String(data.name || "").trim();
+    requireThat(
+      /^[\p{L}0-9_. -]{2,20}$/u.test(name),
+      "Ник — от 2 до 20 букв, цифр, пробелов или знаков _ . -",
+    );
+    requireThat(
+      Number.isInteger(data.avatar) && data.avatar >= 0 && data.avatar < 6,
+    );
+    await run(
+      "UPDATE players SET name=?,avatar=? WHERE id=?",
+      name,
+      data.avatar,
+      id,
+    );
+    return { me: await player(id) };
+  }
+  if (
+    op === "search" ||
+    op === "friend" ||
+    op === "messages" ||
+    op === "send"
+  ) {
+    requireThat(
+      Number.isSafeInteger(other) && other > 0 && other !== id,
+      "Введите ID другого игрока",
+    );
+    const p = await player(other);
+    requireThat(p, "Игрок с таким ID не найден");
+    if (op === "search") return { p, rel: await relation() };
+    if (op === "friend") {
+      const action = data.action;
+      if (action === "add")
+        await run(
+          "INSERT OR IGNORE INTO friends VALUES(?,?,?,'pending')",
+          a,
+          b,
+          id,
+        );
+      else if (action === "accept")
+        await run(
+          "UPDATE friends SET status='ok' WHERE a=? AND b=? AND sender=? AND status='pending'",
+          a,
+          b,
+          other,
+        );
+      else if (action === "block")
+        await run(
+          "INSERT OR REPLACE INTO friends VALUES(?,?,?,'blocked')",
+          a,
+          b,
+          id,
+        );
+      else if (action === "remove")
+        await db.batch([
+          sql(
+            "DELETE FROM friends WHERE a=? AND b=? AND (status!='blocked' OR sender=?)",
+            a,
+            b,
+            id,
+          ),
+          sql(
+            "DELETE FROM queue WHERE (player=? AND target=?) OR (target=? AND player=?)",
+            a,
+            b,
+            a,
+            b,
+          ),
+        ]);
+      else requireThat(false);
+      return { rel: await relation() };
+    }
+    await friend();
+    if (op === "send") {
+      const body = String(data.body || "").trim();
+      requireThat(
+        body && body.length <= 2000,
+        "Сообщение должно содержать от 1 до 2000 символов",
+      );
+      const r = await db.batch([
+        sql(
+          "INSERT INTO messages(a,b,sender,body,sent) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM players WHERE id=? AND lastSend<?) AND EXISTS(SELECT 1 FROM friends WHERE a=? AND b=? AND status='ok')",
+          a,
+          b,
+          id,
+          body,
+          now,
+          id,
+          now - 350,
+          a,
+          b,
+        ),
+        sql(
+          "UPDATE players SET lastSend=? WHERE id=? AND lastSend<?",
+          now,
+          id,
+          now - 350,
+        ),
+      ]);
+      requireThat(r[0].meta.changes, "Слишком быстро. Повторите отправку");
+    }
+    if (!data.before)
+      await run(
+        "UPDATE messages SET opened=1 WHERE a=? AND b=? AND sender=? AND opened=0",
+        a,
+        b,
+        other,
+      );
+    return {
+      messages: await all(
+        "SELECT id,body,sent,sender,opened FROM messages WHERE a=? AND b=? AND id<? ORDER BY id DESC LIMIT 50",
+        a,
+        b,
+        Number(data.before) || Number.MAX_SAFE_INTEGER,
+      ),
+    };
+  }
+  const cutoff = now - 30000;
+  if (op === "queue") {
+    requireThat(
+      !me.active && times.includes(data.mode),
+      "Уже есть активная партия",
+    );
+    if (other) await friend();
+    await run(
+      "INSERT OR REPLACE INTO queue SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM players WHERE id=? AND active IS NULL)",
+      id,
+      other || null,
+      data.mode,
+      +!!data.rated,
+      now,
+      id,
+    );
+  } else if (op === "cancel") await run("DELETE FROM queue WHERE player=?", id);
+  else if (op === "reject")
+    await run("DELETE FROM queue WHERE player=? AND target=?", other, id);
+  else requireThat(["sync", "accept"].includes(op));
+  let q = await first(
+    "SELECT * FROM queue WHERE player=? AND stamp>?",
+    id,
+    cutoff,
+  );
+  if (!me.active && (op === "accept" || (q && !q.target))) {
+    const invite = op === "accept";
+    if (invite) await friend();
+    const match = invite
+      ? await first(
+          "SELECT * FROM queue WHERE player=? AND target=? AND stamp>?",
+          other,
+          id,
+          cutoff,
+        )
+      : await first(
+          "SELECT * FROM queue WHERE target IS NULL AND mode=? AND rated=? AND stamp>? AND player!=? ORDER BY stamp LIMIT 1",
+          q.mode,
+          q.rated,
+          cutoff,
+          id,
+        );
+    if (invite) requireThat(match, "Приглашение устарело");
+    if (match) {
+      const gid = uid(),
+        [w, b] = rand() % 2 ? [match.player, id] : [id, match.player],
+        ms = parseInt(match.mode) * 60000;
+      const checks = invite
+        ? "target=?"
+        : "target IS NULL AND EXISTS(SELECT 1 FROM queue WHERE player=? AND target IS NULL AND mode=? AND rated=? AND stamp>?)";
+      const r = await db.batch([
+        sql(
+          "INSERT INTO games (id,w,b,mode,rated,stamp,wt,bt,rev) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT count(*) FROM players WHERE id IN (?,?) AND active IS NULL)=2 AND EXISTS(SELECT 1 FROM queue WHERE player=? AND mode=? AND rated=? AND stamp>? AND " +
+            checks +
+            ")",
+          gid,
+          w,
+          b,
+          match.mode,
+          match.rated,
+          now,
+          ms,
+          ms,
+          uid(),
+          w,
+          b,
+          match.player,
+          match.mode,
+          match.rated,
+          cutoff,
+          ...(invite ? [id] : [id, q.mode, q.rated, cutoff]),
+        ),
+        sql(
+          "UPDATE players SET active=? WHERE id IN (?,?) AND EXISTS(SELECT 1 FROM games WHERE id=?)",
+          gid,
+          w,
+          b,
+          gid,
+        ),
+        sql(
+          "DELETE FROM queue WHERE player IN (?,?) AND EXISTS(SELECT 1 FROM games WHERE id=?)",
+          w,
+          b,
+          gid,
+        ),
+      ]);
+      if (r[0].meta.changes) {
+        me.active = gid;
+        q = null;
+      }
+    }
+  }
+  if (q && q.stamp < now - 8000)
+    await run(
+      "UPDATE queue SET stamp=? WHERE player=? AND stamp=?",
+      now,
+      id,
+      q.stamp,
+    );
+  if (me.seen < now - 25000)
+    await run("UPDATE players SET seen=? WHERE id=?", now, id);
+  let game = null;
+  if (me.active || data.gid) {
+    game = await present(
+      await play(await readGame(me.active || data.gid), "sync"),
+    );
+    if (game.result) me = await player(id);
+  }
+  const contacts = await all(
+    `SELECT p.id,p.name,p.avatar,p.elo,p.seen,f.status,f.sender,m.body,m.sent,
+ (SELECT count(*) FROM messages WHERE a=f.a AND b=f.b AND opened=0 AND sender=p.id) AS unread,
+ q.mode,q.rated FROM friends f JOIN players p ON p.id=CASE WHEN f.a=? THEN f.b ELSE f.a END
+ LEFT JOIN messages m ON m.id=(SELECT id FROM messages WHERE a=f.a AND b=f.b ORDER BY id DESC LIMIT 1)
+ LEFT JOIN queue q ON q.player=p.id AND q.target=? AND q.stamp>?
+ WHERE (f.a=? OR f.b=?) AND (f.status!='blocked' OR f.sender=?) ORDER BY m.sent DESC`,
+    id,
+    id,
+    cutoff,
+    id,
+    id,
+    id,
+  );
+  return { me, game, contacts, q };
+}
+export async function api(request, db, auth) {
+  try {
+    const url = new URL(request.url);
+    requireThat(
+      request.method === "POST" &&
+        request.headers.get("content-type") === "application/json" &&
+        (!request.headers.get("origin") ||
+          new URL(request.headers.get("origin")).host === url.host),
+    );
+    const raw = await request.text();
+    requireThat(raw.length < 15000);
+    return Response.json(
+      { ...(await handle(db, auth, JSON.parse(raw))), now: Date.now() },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (e) {
+    if (!(e instanceof Invalid)) console.error(e);
+    return Response.json(
+      {
+        error: e instanceof Invalid ? e.message : "Не удалось выполнить запрос",
+      },
+      { status: e instanceof Invalid ? 400 : 500 },
+    );
+  }
+}
