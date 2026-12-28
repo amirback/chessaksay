@@ -65,18 +65,19 @@ const title = {
   settings: "Настройки",
   invite: "Вызвать друга",
   login: "Аккаунт HorstChess",
-  time: "Время на партию",
+
   confirm: "Сдаться?",
+  home: "Выйти в меню?",
   info: "Рейтинговая партия",
   result: "Партия завершена",
 };
 let offset = 0;
-async function request(op, body = {}) {
+async function request(op, body = {}, signal) {
   const res = await fetch("/api", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ op, ...body }),
-    signal: AbortSignal.timeout?.(12000),
+    signal: signal || AbortSignal.timeout?.(12000),
   });
   if (!res.headers.get("Content-Type")?.includes("application/json"))
     throw Error("Сервер недоступен");
@@ -192,7 +193,7 @@ function App() {
   const audio = useRef(null);
   const [sound, switchSound] = setting("sound", true),
     [hints, switchHints] = setting("hints", true),
-    [theme, setTheme] = setting("theme", "ash");
+    [theme, setTheme] = setting("theme", "sage");
   const [modal, modalSet] = state(""),
     [toast, say] = state(""),
     [busy, working] = state(false),
@@ -237,6 +238,7 @@ function App() {
     lock = useRef(false),
     list = useRef();
   const latest = useRef(null);
+  const watching = useRef(null);
   latest.current = game;
   const { me, contacts = [], q } = session,
     user = me || guest,
@@ -286,16 +288,27 @@ function App() {
     if (g.result && !g.review) review(null);
     setGame(g);
   }
-  async function sync(op = "sync", args = {}) {
+  async function sync(op = "sync", args = {}, signal) {
     const seq = ++sequence.current;
     try {
-      const res = await request(op, {
-        gid: real && active ? game.id : undefined,
-        ...args,
-      });
+      const res = await request(
+        op,
+        {
+          gid: real && active ? game.id : undefined,
+          ...args,
+        },
+        signal,
+      );
       if (seq !== sequence.current) return;
       setOffline(false);
       if (res.unchanged) return;
+      if (op === "pulse") {
+        if (res.game) {
+          apply(res.game);
+          if (res.game.result) await sync();
+        }
+        return;
+      }
       update(res);
       if (res.game) {
         apply(res.game);
@@ -307,13 +320,28 @@ function App() {
         choose(0);
       }
     } catch (e) {
-      if (op === "sync") setOffline(true);
+      if (seq !== sequence.current || signal?.aborted) return;
+      if (op === "sync" || op === "pulse") setOffline(true);
       else fail(e);
     }
   }
   async function run(op, args) {
     if (lock.current) return;
     lock.current = true;
+    watching.current?.abort();
+    if (op === "move") {
+      const projected = localMove(
+        { ...game, stamp: game.stamp - offset },
+        args,
+      );
+      if (projected.moves.length > game.moves.length)
+        setGame({
+          ...projected,
+          result: null,
+          reason: null,
+          stamp: projected.stamp + offset,
+        });
+    }
     working(true);
     sequence.current++;
     try {
@@ -327,6 +355,10 @@ function App() {
         if (g.result) sync();
       } else await sync(op, args);
     } catch (e) {
+      if (op === "move") {
+        setGame(game);
+        sync();
+      }
       fail(e);
     } finally {
       working(false);
@@ -340,31 +372,47 @@ function App() {
   useEffect(() => {
     let done = false,
       timeout;
-    let rounds = 0;
+    let rounds = 0,
+      watch;
     async function poll() {
       if (!lock.current && !document.hidden) {
-        if (real && active && latest.current?.rev && rounds % 10 !== 0)
-          await sync("pulse", { rev: latest.current.rev });
-        else await sync();
+        if (real && active && latest.current?.rev && rounds % 5 !== 0) {
+          watch = new AbortController();
+          watching.current = watch;
+          const kill = setTimeout(() => watch.abort(), 8000);
+          try {
+            await sync(
+              "pulse",
+              { rev: latest.current.rev, wait: true },
+              watch.signal,
+            );
+          } finally {
+            clearTimeout(kill);
+          }
+        } else await sync();
         rounds++;
       }
       if (!done)
         timeout = setTimeout(
           poll,
-          (real && active) || q
-            ? 1250
-            : modal === "friends" || modal === "chats"
-              ? 3500
-              : 12000,
+          real && active
+            ? 60
+            : q
+              ? 520
+              : modal === "friends" || modal === "chats"
+                ? 2600
+                : 12000,
         );
     }
     poll();
     const focus = () => {
+      watch?.abort();
       if (!document.hidden && !lock.current) sync();
     };
     document.addEventListener("visibilitychange", focus);
     return () => {
       done = true;
+      watch?.abort();
       clearTimeout(timeout);
       document.removeEventListener("visibilitychange", focus);
     };
@@ -445,14 +493,19 @@ function App() {
     else run("move", m);
   }
   function quit() {
+    document.documentElement.scrollTop = 0;
     sequence.current++;
+    watching.current?.abort();
     setGame(null);
     rotate(false);
     review(null);
     show("");
   }
   function nav(id) {
-    if (id === "play") show("");
+    if (id === "play" && game && (game.result || game.review)) quit();
+    else if (id === "play" && active) show("home");
+    else if (id === "play" && q) run("cancel");
+    else if (id === "play") show("");
     else show(id);
   }
   const iconCounts = { friends: requests + invitations.length, chats: unread };
@@ -504,7 +557,7 @@ function App() {
   };
   return (
     <>
-      <audio ref={audio} src="/arena.mp3" loop preload="none" playsInline />
+      <audio ref={audio} src="/groove.mp3" loop preload="none" playsInline />
       <div className="app">
         <aside>
           <button className="brand" onClick={() => nav("play")}>
@@ -562,94 +615,100 @@ function App() {
         </aside>
         {!game && !q ? (
           <main className="lobby">
-            <section className="poster">
-              <div className="intro">
-                <div className="motto">
-                  <span />
-                  Аксайская лига
-                </div>
-                <h1>
-                  Шах и мат.
-                  <br />
-                  <strong>Без пощады.</strong>
-                </h1>
-                <p className="tagline">
-                  В Аксае и так мало развлечений — заходи, хоть в шахматы
-                  кого-то унизь.
-                </p>
-                <div className="launch">
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() =>
-                      bot ? startBot() : kind === 1 ? show("invite") : join()
-                    }
-                  >
-                    <Swords />
-                    {kind === 1 ? "Вызвать" : "Играть"}
-                  </button>
-                  <button
-                    className="setTime"
-                    aria-label="Время на партию"
-                    onClick={() => show("time")}
-                  >
-                    <Clock3 />
-                    {fmt(mode)}
-                    <ChevronDown />
-                  </button>
-                </div>
-              </div>
+            <section className="poster" aria-label="Аксайская лига">
+              <div className="motto">Аксайская лига</div>
+              <div
+                className="stallion"
+                role="img"
+                aria-label="Конь с развевающейся гривой и листом"
+              />
+              <p className="tagline">
+                В Аксае и так мало развлечений — заходи, хоть в шахматы кого-то
+                унизь.
+              </p>
             </section>
             <section className="selection">
-              <div className="row sectionTitle">
-                <h2>Режим игры</h2>
-                {bot ? (
-                  <div className="levels times">
-                    {levels.map((v, i) => (
-                      <button
-                        key={v}
-                        className={level === i ? "picked" : ""}
-                        onClick={() => setLevel(i)}
-                      >
-                        {v}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="rated row">
-                    <button
-                      onClick={() => show("info")}
-                      title="Как работает Эло"
-                    >
-                      <CircleHelp />
-                    </button>
-                    <Switch v={rated} set={rate}>
-                      На рейтинг
-                    </Switch>
-                  </div>
-                )}
-              </div>
+              <h1>Новая партия</h1>
               <div className="gameTypes">
-                {["Онлайн", "С другом", "С ботом"].map((name, i) => (
-                  <button
-                    key={name}
-                    aria-label={name}
-                    aria-pressed={kind === i}
-                    className={
-                      "type t" + i + (kind === i ? " selectedType" : "")
-                    }
-                    onClick={() => choose(i)}
-                  >
-                    <span className="typeImage" />
-                    <span className="typeDescription">
-                      <b>{name}</b>
-                      <small>
-                        {["Поиск соперника", "Личная дуэль", "Тренировка"][i]}
-                      </small>
-                    </span>
-                    <span className="radio">{kind === i && <Check />}</span>
+                {["Онлайн", "С другом", "С ботом"].map((name, i) => {
+                  const Icon = [Globe2, Users, Bot][i];
+                  return (
+                    <button
+                      aria-pressed={kind === i}
+                      key={name}
+                      className={
+                        "type t" + i + (kind === i ? " selectedType" : "")
+                      }
+                      onClick={() => choose(i)}
+                    >
+                      <Icon />
+                      {name}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="timeGrid">
+                {modes.map((row, i) => {
+                  const Icon = [Zap, Flame, Timer][i];
+                  return (
+                    <div className="timeLine" key={i}>
+                      <h3>
+                        <Icon />
+                        {["Пуля", "Блиц", "Рапид"][i]}
+                      </h3>
+                      {row.map((t) => (
+                        <button
+                          key={t}
+                          aria-pressed={t === mode}
+                          className={mode === t ? "picked" : ""}
+                          onClick={() => pick(t)}
+                        >
+                          {fmt(t)}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+              {bot ? (
+                <div className="levels times">
+                  {levels.map((v, i) => (
+                    <button
+                      key={i}
+                      className={level === i ? "picked" : ""}
+                      onClick={() => setLevel(i)}
+                    >
+                      {v}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="row gameRating">
+                  <button onClick={() => show("info")} title="Как работает Эло">
+                    <ChartNoAxesColumn />
+                    На рейтинг
+                    <CircleHelp size={15} />
                   </button>
-                ))}
+                  <Switch v={rated} set={rate}>
+                    <span className="srText">Рейтинговая игра</span>
+                  </Switch>
+                </div>
+              )}
+              <div className="launch">
+                <button
+                  className="primary"
+                  disabled={busy}
+                  onClick={() =>
+                    bot ? startBot() : kind === 1 ? show("invite") : join()
+                  }
+                >
+                  <Swords />
+                  {kind === 1
+                    ? "Вызвать друга"
+                    : bot
+                      ? "Играть с ботом"
+                      : "Играть онлайн"}
+                </button>
               </div>
             </section>
           </main>
@@ -695,6 +754,7 @@ function App() {
                         : "Онлайн"}
                 </h1>
                 <div>Аксайская лига</div>
+                <Logo />
               </div>
               {q && !game ? (
                 <div className="waiting">
@@ -813,7 +873,7 @@ function App() {
                   )}
                   {game.result ? (
                     <button className="primary" onClick={quit}>
-                      Новая партия
+                      В главное меню
                     </button>
                   ) : (
                     <>
@@ -877,35 +937,7 @@ function App() {
                 <X />
               </button>
             </header>
-            {modal === "time" ? (
-              <div className="options">
-                {modes.map((row, i) => {
-                  const Icon = [Zap, Flame, Timer][i];
-                  return (
-                    <div key={i} className={"mode speed" + i}>
-                      <h3>
-                        <Icon />
-                        {["Пуля", "Блиц", "Рапид"][i]}
-                      </h3>
-                      <div className="times">
-                        {row.map((t) => (
-                          <button
-                            key={t}
-                            className={t === mode ? "picked" : ""}
-                            onClick={() => {
-                              pick(t);
-                              show("");
-                            }}
-                          >
-                            {fmt(t)}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : modal === "settings" ? (
+            {modal === "settings" ? (
               <>
                 <div data-music className="musicSettings">
                   <Switch v={music} set={changeMusic}>
@@ -953,6 +985,30 @@ function App() {
                 >
                   <RefreshCw />
                   Перевернуть доску
+                </button>
+              </>
+            ) : modal === "home" ? (
+              <>
+                <p>Партия ещё идёт. Если выйти, тебе засчитают поражение.</p>
+                <button
+                  className="primary"
+                  onClick={async () => {
+                    if (game.local) {
+                      quit();
+                      return;
+                    }
+                    try {
+                      await request("resign", { gid: game.id });
+                      quit();
+                    } catch (e) {
+                      fail(e);
+                    }
+                  }}
+                >
+                  Сдаться и выйти
+                </button>
+                <button className="secondary" onClick={() => show("")}>
+                  Продолжить игру
                 </button>
               </>
             ) : modal === "confirm" ? (
@@ -1022,20 +1078,22 @@ function congratulate(game) {
   if (game.reason !== "Мат")
     return "Белый флаг на доске. Соперник сдался, победа твоя!";
   const lines = [
-    "Ни**я себе, ты ему мат поставил!",
-    "«Коч, братан» говорить — себя не ценить. А вот мат ставить — здравое дело!",
-    "Аксай, вы это видели?! Вот это матище!",
-    "Королю такси до дома. Тебе — овации за этот мат!",
-    "Один мат, а понтов на весь Аксай. Заслуженно!",
-    "Всё, туши свет. После такого мата пора раздавать автографы!",
+    "За мат в Казахстане 69к штраф, если чё)) Шутка. Тут за него Эло дают.",
+    "Не матерись ты так много, у него уже короля нет))",
+    "Он просил без мата. Ты, блин, даже на доске не сдержался.",
+    "Охренеть, какой мат! Ты хоть сам понял, что сделал?",
+    "Это был пиздец. В смысле мат. В смысле и то и другое.",
+    "Мат принял. А теперь объясни пацанам, что это был план, а не мисклик.",
+    "В Аксае тихо. Только где-то один крикнул «да бля, как?!» Мат.",
+    "Шах, мат, ёпт. Красиво закрыл вопрос.",
   ];
   return lines[parseInt(game.id.slice(-5), 16) % lines.length];
 }
 function quip(game) {
   const lines = [
-    "Шахматная школа звонила. Просит не упоминать её в профиле.",
+    "В следующий раз поставь на доску ещё и план.",
     "Не, ну ты хорош был. Особенно когда расставлял фигуры.",
-    "Король подал заявку на смену игрока.",
+    "Ты с какой целью вообще короля сюда привёл? Посмотреть, как его вынесут?",
     "Тактика огонь. Сгорела вся позиция.",
     "Красиво разыграл дебют. Жаль, за соперника.",
     "Это был гамбит? А что ты получил за всю доску?",
@@ -1279,7 +1337,7 @@ function Friends({
   const act = async (other, action) => {
     try {
       const { rel } = await request("friend", { other, action });
-      if (found?.id === other) find(null);
+      find(null);
       await sync();
       reveal(null);
       if (action === "add")
@@ -1370,29 +1428,35 @@ function Friends({
               e.preventDefault();
               find(null);
               try {
-                const { p, rel } = await request("search", { other: value });
-                if (rel?.status === "blocked" && rel.sender !== me.id)
-                  return message("Профиль недоступен");
-                find({ ...p, ...rel });
+                const { list } = await request("find", { query: value });
+                find(list);
               } catch (e) {
                 fail(e);
               }
             }}
           >
             <input
-              placeholder="Найти друга по ID"
-              aria-label="ID друга"
-              inputMode="numeric"
-              maxLength={8}
+              placeholder="ID или никнейм"
+              aria-label="ID или никнейм друга"
+              autoCapitalize="none"
+              maxLength={24}
               value={value}
-              onChange={(e) => type(e.target.value.replace(/\D/g, ""))}
+              onChange={(e) => {
+                type(e.target.value);
+                find(null);
+              }}
             />
             <button className="mini" aria-label="Найти">
               <Search />
             </button>
           </form>
           <small>Мой ID · {me.id}</small>
-          {found && item(found)}
+          {found &&
+            (found.length ? (
+              found.map(item)
+            ) : (
+              <p>Никого не нашли. Проверь ник или ID.</p>
+            ))}
           {players
             .filter((p) => p.mode)
             .map((p) => (
@@ -1434,7 +1498,7 @@ function Friends({
       ) : (
         <button className="secondary" onClick={() => show("friends")}>
           <UserRoundPlus />
-          Найти по ID
+          Найти по ID или нику
         </button>
       )}
       {players.length ? (
@@ -1464,7 +1528,19 @@ function Chats({ players, chat, openChat, me, join, show, fail }) {
     });
   const date = (t) =>
     new Date(t).toLocaleDateString("ru", { day: "numeric", month: "long" });
+  const newest = useRef(null),
+    peer = useRef(null);
+  peer.current = user?.id;
   function merge(list) {
+    const last = list[0];
+    if (
+      last &&
+      (!newest.current ||
+        last.id > newest.current.id ||
+        (last.id === newest.current.id && last.opened))
+    )
+      newest.current = last;
+    const delivered = new Set(list.map((m) => m.client_id).filter(Boolean));
     const near =
       log.current &&
       log.current.scrollHeight -
@@ -1472,9 +1548,14 @@ function Chats({ players, chat, openChat, me, join, show, fail }) {
         log.current.clientHeight <
         100;
     write((old) =>
-      [...new Map([...old, ...list].map((m) => [m.id, m])).values()].sort(
-        (a, b) => a.id - b.id,
-      ),
+      [
+        ...new Map(
+          [
+            ...old.filter((m) => !m.pending || !delivered.has(m.client_id)),
+            ...list,
+          ].map((m) => [m.id, m]),
+        ).values(),
+      ].sort((a, b) => a.id - b.id),
     );
     if (near)
       requestAnimationFrame(() => {
@@ -1483,28 +1564,49 @@ function Chats({ players, chat, openChat, me, join, show, fail }) {
   }
   useEffect(() => {
     write([]);
+    newest.current = null;
     type("");
     toggle(false);
     if (!user) return;
     let closed = false,
-      timer;
+      timer,
+      first = true,
+      abort;
     async function receive() {
-      if (!document.hidden)
+      let delay = 80;
+      if (!document.hidden) {
+        abort = new AbortController();
+        const kill = setTimeout(() => abort.abort(), 8500);
         try {
-          const { messages } = await request("messages", { other: user.id });
-          if (!closed) {
+          const latest = newest.current;
+          const { messages } = await request(
+            "messages",
+            {
+              other: user.id,
+              wait: !first,
+              after: latest?.id || 0,
+              opened: latest?.opened || 0,
+            },
+            abort.signal,
+          );
+          first = false;
+          if (!closed && messages) {
             merge(messages);
             load(messages.length === 50);
           }
         } catch (e) {
-          fail(e);
-          return;
+          delay = 1700;
+          if (!closed && !abort.signal.aborted) fail(e);
+        } finally {
+          clearTimeout(kill);
         }
-      if (!closed) timer = setTimeout(receive, 1800);
+      } else delay = 600;
+      if (!closed) timer = setTimeout(receive, delay);
     }
     receive();
     return () => {
       closed = true;
+      abort?.abort();
       clearTimeout(timer);
     };
   }, [user?.id]);
@@ -1573,7 +1675,14 @@ function Chats({ players, chat, openChat, me, join, show, fail }) {
               {m.body}
               <small>
                 {time(m.sent)}
-                {m.sender === me.id && (m.opened ? <CheckCheck /> : <Check />)}
+                {m.sender === me.id &&
+                  (m.pending ? (
+                    <Clock3 />
+                  ) : m.opened ? (
+                    <CheckCheck />
+                  ) : (
+                    <Check />
+                  ))}
               </small>
             </div>
           </React.Fragment>
@@ -1600,19 +1709,40 @@ function Chats({ players, chat, openChat, me, join, show, fail }) {
           e.preventDefault();
           if (!body.trim() || sending.current) return;
           sending.current = true;
+          const clientId = crypto.randomUUID(),
+            text = body,
+            recipient = user.id;
+          type("");
+          toggle(false);
+          write((old) => [
+            ...old,
+            {
+              id: Date.now(),
+              client_id: clientId,
+              body: text.trim(),
+              sender: me.id,
+              sent: Date.now() + offset,
+              pending: true,
+            },
+          ]);
+          requestAnimationFrame(() => {
+            if (log.current) log.current.scrollTop = log.current.scrollHeight;
+          });
           try {
             const { messages } = await request("send", {
-              other: user.id,
-              body,
+              other: recipient,
+              body: text,
+              clientId,
             });
-            merge(messages);
-            type((v) => (v === body ? "" : v));
-            toggle(false);
-            requestAnimationFrame(() => {
-              if (log.current) log.current.scrollTop = log.current.scrollHeight;
-            });
+            if (peer.current === recipient) merge(messages);
           } catch (err) {
-            fail(err);
+            if (peer.current === recipient) {
+              write((old) =>
+                old.filter((m) => m.client_id !== clientId || !m.pending),
+              );
+              type((v) => (v ? text + " " + v : text));
+              fail(err);
+            }
           } finally {
             sending.current = false;
           }

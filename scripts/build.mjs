@@ -30,7 +30,7 @@ const worker = await bundle("src/worker.js", {
       "const assets=" +
       JSON.stringify({
         "/": [html, "text/html"],
-        "/arena.mp3": binary("arena.mp3", "audio/mpeg"),
+        "/groove.mp3": binary("groove.mp3", "audio/mpeg"),
         "/icon-192.png": binary("icon-192.png", "image/png"),
         "/icon-512.png": binary("icon-512.png", "image/png"),
         "/manifest.webmanifest": [
@@ -45,3 +45,13 @@ const worker = await bundle("src/worker.js", {
   },
 });
 writeFileSync("dist/server/index.js", worker);
+
+// Netlify serves the same UI and forwards /api to the existing D1-backed Worker.
+mkdirSync("dist/web", { recursive: true });
+writeFileSync("dist/web/index.html", html);
+writeFileSync("dist/web/app.js", js);
+writeFileSync("dist/web/style.css", css);
+for (const name of ["groove.mp3", "icon-192.png", "icon-512.png"])
+  cpSync("assets/" + name, "dist/web/" + name);
+for (const name of ["sw.js", "manifest.webmanifest"])
+  cpSync("src/" + name, "dist/web/" + name);

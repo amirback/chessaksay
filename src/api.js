@@ -16,7 +16,10 @@ import { authenticate, Invalid, requireThat } from "./auth.js";
 const uid = () => crypto.randomUUID();
 const rand = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
-async function handle(db, auth, data) {
+const keyForName = (value) =>
+  String(value).trim().normalize("NFKC").toLowerCase();
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function handle(db, auth, data, signal) {
   const { op } = data,
     now = Date.now();
   const sql = (query, ...args) =>
@@ -42,19 +45,23 @@ async function handle(db, auth, data) {
   if (!auth && op === "sync") return { me: null, contacts: [] };
   requireThat(auth, "Войдите, чтобы продолжить");
   if (op === "pulse") {
-    const state = await first(
-      "SELECT g.rev,g.stamp,g.turn,g.wt,g.bt FROM players p JOIN games g ON g.id=p.active WHERE p.auth=? AND g.id=?",
-      auth,
-      String(data.gid),
-    );
-    if (
-      state &&
-      state.rev === data.rev &&
-      now - state.stamp < state[state.turn + "t"]
-    )
-      return { unchanged: true };
-    data.op = "sync";
-    return handle(db, auth, data);
+    // A bounded wait fits within a Worker request and avoids a round trip per check.
+    for (let n = 0; n < (data.wait ? 14 : 1); n++) {
+      if (n) await sleep(230);
+      if (signal?.aborted) return { unchanged: true };
+      const current = await first(
+        "SELECT g.rev,g.stamp,g.turn,g.wt,g.bt FROM players p JOIN games g ON g.id=p.active WHERE p.auth=? AND g.id=?",
+        auth,
+        String(data.gid),
+      );
+      if (
+        !current ||
+        current.rev !== data.rev ||
+        Date.now() - current.stamp >= current[current.turn + "t"]
+      )
+        return handle(db, auth, { op: "game", gid: data.gid }, signal);
+    }
+    return { unchanged: true };
   }
   let me = await first(
     "SELECT " + fields + ",active FROM players WHERE auth=?",
@@ -64,12 +71,13 @@ async function handle(db, auth, data) {
     for (let i = 0; i < 4 && !me; i++) {
       const id = 10000000 + (rand() % 90000000);
       await run(
-        "INSERT OR IGNORE INTO players(id,auth,name,avatar,seen,elo,season) VALUES(?,?,?,?,?,167,1)",
+        "INSERT OR IGNORE INTO players(id,auth,name,avatar,seen,elo,season,name_key) VALUES(?,?,?,?,?,167,1,?)",
         id,
         auth,
         data.initialName || "Horse" + String(id).slice(-5),
         0,
         now,
+        keyForName(data.initialName || "Horse" + String(id).slice(-5)),
       );
       me = await first(
         "SELECT " + fields + ",active FROM players WHERE auth=?",
@@ -100,7 +108,16 @@ async function handle(db, auth, data) {
   };
   async function present(g) {
     const { positions, ...rest } = g;
-    return { ...rest, white: await player(g.w), black: await player(g.b) };
+    const both = await all(
+      "SELECT " + fields + " FROM players WHERE id IN (?,?)",
+      g.w,
+      g.b,
+    );
+    return {
+      ...rest,
+      white: both.find((p) => p.id === g.w),
+      black: both.find((p) => p.id === g.b),
+    };
   }
   async function play(g, action) {
     if (g.result) return g;
@@ -269,13 +286,55 @@ async function handle(db, auth, data) {
       "Укажи только название города, до 38 символов",
     );
     await run(
-      "UPDATE players SET name=?,avatar=?,city=? WHERE id=?",
+      "UPDATE players SET name=?,avatar=?,city=?,name_key=? WHERE id=?",
       name,
       data.avatar,
       city,
+      keyForName(name),
       id,
     );
     return { me: await player(id) };
+  }
+  if (op === "find") {
+    const term = keyForName(data.query ?? "").replace(/^[@#]/, "");
+    requireThat(
+      term.length >= 2 && term.length <= 40,
+      "Введи ID или хотя бы две буквы ника",
+    );
+    const number = /^\d{8}$/.test(term) ? Number(term) : 0;
+    const columns =
+      "p.id,p.name,p.elo,p.city,p.avatar,p.seen,f.status,f.sender";
+    const base =
+      "SELECT " +
+      columns +
+      " FROM players p LEFT JOIN friends f ON f.a=min(p.id,?) AND f.b=max(p.id,?) WHERE p.season=1 AND p.id<>? AND (f.status IS NULL OR f.status<>?) AND ";
+    const args = [id, id, id, "blocked"];
+    const matches = await all(
+      base +
+        "(p.name_key>=? AND p.name_key<?) ORDER BY p.name_key,p.id LIMIT 20",
+      ...args,
+      term,
+      term + "\u{10ffff}",
+    );
+    // Names saved before the migration may contain non-ASCII characters.
+    const legacy = await all(base + "p.name_key IS NULL", ...args);
+    const byId = number ? await all(base + "p.id=?", ...args, number) : [];
+    const list = [
+      ...new Map(
+        [
+          ...byId,
+          ...matches,
+          ...legacy.filter((p) => keyForName(p.name).startsWith(term)),
+        ].map((p) => [p.id, p]),
+      ).values(),
+    ];
+    const score = (p) =>
+      p.id === number ? 0 : keyForName(p.name) === term ? 1 : 2;
+    return {
+      list: list
+        .sort((x, y) => score(x) - score(y) || x.id - y.id)
+        .slice(0, 20),
+    };
   }
   if (
     op === "search" ||
@@ -287,7 +346,7 @@ async function handle(db, auth, data) {
       Number.isSafeInteger(other) && other > 0 && other !== id,
       "Введите ID другого игрока",
     );
-    const p = await player(other);
+    const p = op === "send" || op === "messages" ? true : await player(other);
     requireThat(p, "Игрок с таким ID не найден");
     if (op === "search") return { p, rel: await relation() };
     if (op === "friend") {
@@ -333,7 +392,30 @@ async function handle(db, auth, data) {
       return { rel: await relation() };
     }
     await friend();
+    if (op === "messages" && data.wait && !data.before) {
+      for (let n = 0; n < 14; n++) {
+        if (n) await sleep(230);
+        if (signal?.aborted) return { unchanged: true };
+        const latest = await first(
+          "SELECT id,opened FROM messages WHERE a=? AND b=? ORDER BY id DESC LIMIT 1",
+          a,
+          b,
+        );
+        if (
+          (latest?.id || 0) !== data.after ||
+          (latest?.opened || 0) !== data.opened
+        )
+          break;
+        if (n === 13) return { unchanged: true };
+      }
+      await friend();
+    }
     if (op === "send") {
+      const clientId =
+        typeof data.clientId === "string" &&
+        /^[a-f0-9-]{36}$/.test(data.clientId)
+          ? data.clientId
+          : null;
       const body = String(data.body || "").trim();
       requireThat(
         body && body.length <= 2000,
@@ -341,12 +423,13 @@ async function handle(db, auth, data) {
       );
       const r = await db.batch([
         sql(
-          "INSERT INTO messages(a,b,sender,body,sent) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM players WHERE id=? AND lastSend<?) AND EXISTS(SELECT 1 FROM friends WHERE a=? AND b=? AND status='ok')",
+          "INSERT OR IGNORE INTO messages(a,b,sender,body,sent,client_id) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM players WHERE id=? AND lastSend<?) AND EXISTS(SELECT 1 FROM friends WHERE a=? AND b=? AND status='ok')",
           a,
           b,
           id,
           body,
           now,
+          clientId,
           id,
           now - 350,
           a,
@@ -359,7 +442,18 @@ async function handle(db, auth, data) {
           now - 350,
         ),
       ]);
-      requireThat(r[0].meta.changes, "Слишком быстро. Повторите отправку");
+      if (!r[0].meta.changes)
+        requireThat(
+          clientId &&
+            (await first(
+              "SELECT id FROM messages WHERE sender=? AND client_id=? AND a=? AND b=?",
+              id,
+              clientId,
+              a,
+              b,
+            )),
+          "Слишком быстро. Повторите отправку",
+        );
     }
     if (!data.before)
       await run(
@@ -370,7 +464,7 @@ async function handle(db, auth, data) {
       );
     return {
       messages: await all(
-        "SELECT id,body,sent,sender,opened FROM messages WHERE a=? AND b=? AND id<? ORDER BY id DESC LIMIT 50",
+        "SELECT id,body,sent,sender,opened,client_id FROM messages WHERE a=? AND b=? AND id<? ORDER BY id DESC LIMIT 50",
         a,
         b,
         Number(data.before) || Number.MAX_SAFE_INTEGER,
@@ -508,7 +602,8 @@ export async function api(request, db, auth) {
       request.method === "POST" &&
         request.headers.get("content-type") === "application/json" &&
         (!request.headers.get("origin") ||
-          new URL(request.headers.get("origin")).host === url.host),
+          new URL(request.headers.get("origin")).host === url.host ||
+          request.headers.get("origin") === "https://horstchess.netlify.app"),
     );
     requireThat(Number(request.headers.get("content-length") || 0) < 65000);
     const raw = await request.text();
@@ -524,7 +619,7 @@ export async function api(request, db, auth) {
       data.op = "sync";
     }
     return Response.json(
-      { ...(await handle(db, auth, data)), now: Date.now() },
+      { ...(await handle(db, auth, data, request.signal)), now: Date.now() },
       { headers },
     );
   } catch (e) {

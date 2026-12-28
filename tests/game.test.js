@@ -106,3 +106,52 @@ test("bot plays legal replies at all levels", () => {
     assert.ok(board.move(bestMove(board, level)));
   }
 });
+
+test("find nickname prefixes, duplicate names, ID and blocking", async () => {
+  const x = (await call("fox", "sync")).me.id;
+  const y = (await call("fox2", "sync")).me.id;
+  for (const name of ["fox", "fox2"])
+    await call(name, "profile", { name: "Рыцарь", avatar: 2 });
+  const find = async (query) => (await call("C", "find", { query })).list;
+  assert.equal((await find("@рЫц")).length, 2);
+  assert.equal((await find("#" + x))[0].id, x);
+  await call("fox", "friend", {
+    other: (await call("C", "sync")).me.id,
+    action: "block",
+  });
+  assert.deepEqual(
+    (await find("рыцарь")).map((p) => p.id),
+    [y],
+  );
+  await call("fox2", "profile", { name: "ChessClub", avatar: 1 });
+  assert.equal((await find("chess"))[0].id, y);
+  assert.equal((await find("рыцарь")).length, 0);
+});
+test("a waiting chat and game both wake up when data changes", async () => {
+  const a = (await call("fire", "sync")).me.id,
+    b = (await call("ice", "sync")).me.id;
+  await call("fire", "friend", { other: b, action: "add" });
+  await call("ice", "friend", { other: a, action: "accept" });
+  const watch = call("ice", "messages", {
+    other: a,
+    wait: true,
+    after: 0,
+    opened: 0,
+  });
+  const msg = { clientId: crypto.randomUUID(), other: b, body: "Время!" };
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  await call("fire", "send", msg);
+  await call("fire", "send", msg);
+  assert.equal((await watch).messages.length, 1);
+  await call("fire", "queue", { other: b, mode: "5+0", rated: true });
+  const { game } = await call("ice", "accept", { other: a });
+  const [white, black] = game.w === a ? ["fire", "ice"] : ["ice", "fire"];
+  const pulse = call(black, "pulse", {
+    gid: game.id,
+    rev: game.rev,
+    wait: true,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  await call(white, "move", { gid: game.id, ply: 0, from: "e2", to: "e4" });
+  assert.deepEqual((await pulse).game.moves, ["e4"]);
+});

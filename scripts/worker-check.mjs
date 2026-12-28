@@ -48,6 +48,7 @@ try {
   const fox = (await a("register")).me,
     tiger = (await b("register")).me;
   assert.equal(fox.elo, 167);
+  assert.equal((await b("find", { query: "FO" })).list[0].id, fox.id);
   assert.equal((await a("sync")).me.id, fox.id);
   await a("logout");
   assert.equal((await a("sync")).me, null);

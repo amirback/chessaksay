@@ -1,55 +1,24 @@
 import React from "react";
 export function Logo() {
-  return (
-    <svg viewBox="0 0 48 48" width="40" fill="currentColor" aria-hidden="true">
-      <path
-        d="M4 28 12 16l4-2 2-9 5 5 2-6 5 6q14 6 13 25l-5-6 2 9H13q1-8 10-13 6-4 5-10-2 6-10 7l-5 8-5 1ZM15 18l5-1 1-3-5 2ZM10 41h31l2 4H8Z"
-        fillRule="evenodd"
-      />
-    </svg>
-  );
+  return <img className="emblem" src="/icon-192.png" alt="" />;
 }
 export function Avatar({ n = 0 }) {
-  if (n !== 0)
-    return (
-      <div
-        className="animal"
-        style={{
-          background: [
-            "",
-            "#94b9ed",
-            "#eab575",
-            "#b795ea",
-            "#ec97a8",
-            "#80ccb4",
-          ][n],
-        }}
-      >
-        {["", "🐼", "🦁", "🐺", "🐱", "🐸"][n]}
-      </div>
-    );
   return (
-    <svg viewBox="0 0 60 60" className="animal">
-      <rect width="60" height="60" fill="#f2be74" />
-      <path
-        d="M8 56 14 45 7 36l4-4L8 9l17 9h11l16-9-3 23 5 4-9 10 6 14H9Z"
-        fill="#ed7538"
-        stroke="#512e27"
-        strokeWidth="2.4"
-        strokeLinejoin="round"
-      />
-      <path d="m13 16 3 12 5-7m25-5-7 5 5 7" fill="#653735" />
-      <path fill="#fff3d8" d="M10 36q11-6 20 5 11-11 21-5L39 48 30 56 20 46Z" />
-      <path
-        d="M16 29q3 5 9 5m10 0q6 0 9-5"
-        stroke="#382526"
-        strokeWidth="3"
-        fill="none"
-        strokeLinecap="round"
-      />
-      <path d="M25 39q5-2 10 0l-5 6Z" fill="#382526" />
-      <path d="M12 46 26 55 31 60H5ZM48 46 34 55 29 60H55Z" fill="#2e3a48" />
-    </svg>
+    <span
+      className="animal seal"
+      style={{
+        background: [
+          "#c5d6a1",
+          "#b6cbda",
+          "#d6bd96",
+          "#caafe0",
+          "#e1aa9e",
+          "#91b9ae",
+        ][n],
+      }}
+    >
+      <Piece p={{ type: "nqkrbp"[n] || "n", color: "b" }} />
+    </span>
   );
 }
 export function Piece({ p }) {

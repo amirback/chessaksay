@@ -3,7 +3,7 @@ export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
     if (path === "/api") return api(request, env.DB);
-    if (path === "/arena.mp3" || path.endsWith(".png")) {
+    if (path === "/groove.mp3" || path.endsWith(".png")) {
       const file = assets[path];
       if (!file) return new Response("Not found", { status: 404 });
       const size = Number(file[2]);

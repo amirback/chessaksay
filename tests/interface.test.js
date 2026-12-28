@@ -24,6 +24,7 @@ async function open(auth) {
   const w = dom.window,
     d = w.document;
   w.AbortSignal = AbortSignal;
+  w.AbortController = AbortController;
   w.HTMLMediaElement.prototype.play = async () => {};
   w.HTMLMediaElement.prototype.pause = () => {};
   w.fetch = async (path, init) =>
@@ -137,9 +138,8 @@ test("friends by ID, message and reply in the UI", async () => {
 test("new lobby changes clock, music and banter settings", async () => {
   const { w, press, find, byText } = await open(null);
   try {
-    await press(".setTime");
     await byText("3 мин");
-    assert.ok(find(".setTime").textContent.includes("3 мин"));
+    assert.ok(find(".timeLine .picked").textContent.includes("3 мин"));
     await press(".sound");
     assert.equal(w.localStorage.getItem("arenaMusic"), "false");
     await press('[aria-label="Настройки"]');
@@ -192,6 +192,12 @@ test("Aksay profile, optional city and checkmate celebration", async () => {
     assert.match(black.find(".praise").textContent, /мат/iu);
     assert.ok(white.find(".roast"));
     assert.equal(white.find(".mateFlash"), null);
+    await black.press(".brand");
+    await white.press("nav [aria-label=Играть]");
+    assert.ok(black.find(".lobby"));
+    assert.ok(white.find(".lobby"));
+    await refresh(black);
+    assert.ok(black.find(".lobby"));
   } finally {
     a.w.close();
     b.w.close();
