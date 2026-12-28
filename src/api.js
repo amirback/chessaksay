@@ -11,7 +11,7 @@ export const times = [
   "15+10",
   "30+0",
 ];
-const fields = "id,name,avatar,elo,wins,losses,draws,seen";
+const fields = "id,name,avatar,elo,wins,losses,draws,seen,city";
 import { authenticate, Invalid, requireThat } from "./auth.js";
 const uid = () => crypto.randomUUID();
 const rand = () => crypto.getRandomValues(new Uint32Array(1))[0];
@@ -26,7 +26,8 @@ async function handle(db, auth, data) {
   const run = (...args) => sql(...args).run();
   const player = (id) =>
     first("SELECT " + fields + " FROM players WHERE season=1 AND id=?", id);
-  if (op === "logout" || op === "cancelRegistration") return { me: null, contacts: [] };
+  if (op === "logout" || op === "cancelRegistration")
+    return { me: null, contacts: [] };
   if (op === "top") {
     const start = Math.min(100000, Math.max(0, Number(data.start) | 0));
     return {
@@ -259,10 +260,19 @@ async function handle(db, auth, data) {
     requireThat(
       Number.isInteger(data.avatar) && data.avatar >= 0 && data.avatar < 6,
     );
+    const city = String(data.city ?? me.city)
+      .trim()
+      .normalize("NFC")
+      .replace(/\s+/g, " ");
+    requireThat(
+      city === "" || /^[\p{L}][\p{L} .'’-]{0,37}$/u.test(city),
+      "Укажи только название города, до 38 символов",
+    );
     await run(
-      "UPDATE players SET name=?,avatar=? WHERE id=?",
+      "UPDATE players SET name=?,avatar=?,city=? WHERE id=?",
       name,
       data.avatar,
+      city,
       id,
     );
     return { me: await player(id) };
@@ -476,7 +486,7 @@ async function handle(db, auth, data) {
     if (game.result) me = await player(id);
   }
   const contacts = await all(
-    `SELECT p.id,p.name,p.avatar,p.elo,p.seen,f.status,f.sender,m.body,m.sent,
+    `SELECT p.id,p.name,p.avatar,p.elo,p.city,p.seen,f.status,f.sender,m.body,m.sent,
  (SELECT count(*) FROM messages WHERE a=f.a AND b=f.b AND opened=0 AND sender=p.id) AS unread,
  q.mode,q.rated FROM friends f JOIN players p ON p.id=CASE WHEN f.a=? THEN f.b ELSE f.a END
  LEFT JOIN messages m ON m.id=(SELECT id FROM messages WHERE a=f.a AND b=f.b ORDER BY id DESC LIMIT 1)

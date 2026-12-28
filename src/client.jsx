@@ -2,6 +2,7 @@ import React, { useState as state, useRef, useMemo, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Swords,
+  MapPin,
   MessageCircle,
   Users,
   Trophy,
@@ -565,13 +566,17 @@ function App() {
               <div className="intro">
                 <div className="motto">
                   <span />
-                  F*ck luck. Play chess.
+                  Аксайская лига
                 </div>
                 <h1>
                   Шах и мат.
                   <br />
                   <strong>Без пощады.</strong>
                 </h1>
+                <p className="tagline">
+                  В Аксае и так мало развлечений — заходи, хоть в шахматы
+                  кого-то унизь.
+                </p>
                 <div className="launch">
                   <button
                     className="primary"
@@ -665,6 +670,14 @@ function App() {
                     else if (index !== null) review(null);
                   }}
                 />
+                {game.result === mine &&
+                  game.reason === "Мат" &&
+                  !game.review && (
+                    <div className="mateFlash" aria-hidden="true">
+                      <Trophy />
+                      Мат!<strong>{congratulate(game)}</strong>
+                    </div>
+                  )}
                 {seat(flip ? "b" : "w")}
               </section>
             )}{" "}
@@ -681,7 +694,7 @@ function App() {
                         ? "С ботом"
                         : "Онлайн"}
                 </h1>
-                <div>F*ck luck. Play chess.</div>
+                <div>Аксайская лига</div>
               </div>
               {q && !game ? (
                 <div className="waiting">
@@ -721,6 +734,12 @@ function App() {
                           ? "Бот думает…"
                           : "Ход соперника"}
                   </h2>
+                  {game.result === mine && !game.review && (
+                    <div role="status" className="praise">
+                      <Trophy size={26} />
+                      <span>{congratulate(game)}</span>
+                    </div>
+                  )}
                   {banter &&
                     game.result &&
                     game.result !== "d" &&
@@ -997,6 +1016,21 @@ function App() {
     </>
   );
 }
+function congratulate(game) {
+  if (game.reason === "Время вышло")
+    return "Флаг упал. У соперника время вышло, а у тебя — победа!";
+  if (game.reason !== "Мат")
+    return "Белый флаг на доске. Соперник сдался, победа твоя!";
+  const lines = [
+    "Ни**я себе, ты ему мат поставил!",
+    "«Коч, братан» говорить — себя не ценить. А вот мат ставить — здравое дело!",
+    "Аксай, вы это видели?! Вот это матище!",
+    "Королю такси до дома. Тебе — овации за этот мат!",
+    "Один мат, а понтов на весь Аксай. Заслуженно!",
+    "Всё, туши свет. После такого мата пора раздавать автографы!",
+  ];
+  return lines[parseInt(game.id.slice(-5), 16) % lines.length];
+}
 function quip(game) {
   const lines = [
     "Шахматная школа звонила. Просит не упоминать её в профиле.",
@@ -1089,6 +1123,7 @@ function SignIn({ show, fail, sync }) {
 }
 function Profile({ me, user, show, sync, message, fail }) {
   const [name, rename] = state(user.name),
+    [city, setCity] = state(user.city || ""),
     [avatar, select] = state(user.avatar);
   if (!me) return <SignIn show={show} fail={fail} sync={sync} />;
   return (
@@ -1130,6 +1165,22 @@ function Profile({ me, user, show, sync, message, fail }) {
           onChange={(e) => rename(e.target.value)}
         />
       </label>
+      <label className="city">
+        <span>
+          <MapPin size={18} />
+          Город <small>необязательно</small>
+        </span>
+        <input
+          maxLength={38}
+          placeholder="Например, Аксай"
+          value={city}
+          onChange={(e) => setCity(e.target.value)}
+        />
+        <small>
+          Город виден в рейтинге и поиске друзей. Чтобы скрыть его, очисти поле
+          и сохрани профиль.
+        </small>
+      </label>
       <div className="stats">
         {[
           [me.elo, "Эло"],
@@ -1147,7 +1198,7 @@ function Profile({ me, user, show, sync, message, fail }) {
         className="primary"
         onClick={async () => {
           try {
-            await request("profile", { name, avatar });
+            await request("profile", { name, avatar, city });
             await sync();
             show("");
             message("Профиль сохранён");
@@ -1248,6 +1299,7 @@ function Friends({
         <b>{p.name}</b>
         <small>
           {p.elo} Эло · ID {p.id}
+          {p.city && " · " + p.city}
         </small>
         {p.status === "ok" && <Online p={p} />}
       </div>
@@ -1659,7 +1711,9 @@ function Ranking({ history, me, fail, apply, active, q, show }) {
             <Pic p={p} />
             <div className="grow">
               <b>{p.name}</b>
-              <small>ID {p.id}</small>
+              <small>
+                {p.city && p.city + " · "}ID {p.id}
+              </small>
             </div>
             <b>{p.elo}</b>
           </div>

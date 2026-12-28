@@ -149,3 +149,51 @@ test("new lobby changes clock, music and banter settings", async () => {
     w.close();
   }
 });
+test("Aksay profile, optional city and checkmate celebration", async () => {
+  const a = await open("mate-A"),
+    b = await open("mate-B");
+  const refresh = async (player) => {
+    player.d.dispatchEvent(new player.w.Event("visibilitychange"));
+    await wait(80);
+  };
+  try {
+    assert.match(a.find(".tagline").textContent, /В Аксае/);
+    await a.press(".account");
+    const field = a.find(".city input");
+    Object.getOwnPropertyDescriptor(
+      a.w.HTMLInputElement.prototype,
+      "value",
+    ).set.call(field, "Аксай");
+    field.dispatchEvent(new a.w.Event("input", { bubbles: true }));
+    await a.byText("Сохранить");
+    await b.byText("Рейтинг");
+    assert.match(b.find(".dialog").textContent, /Аксай/);
+    await b.press(".dialog header button");
+    await a.press(".launch .primary");
+    await b.press(".launch .primary");
+    await refresh(a);
+    const [white, black] = a
+      .find(".running")
+      .closest(".player")
+      .querySelector(".portrait i")
+      ? [a, b]
+      : [b, a];
+    for (const [player, next, from, to] of [
+      [white, black, "f2", "f3"],
+      [black, white, "e7", "e5"],
+      [white, black, "g2", "g4"],
+      [black, white, "d8", "h4"],
+    ]) {
+      await player.press("[aria-label=" + from + "]");
+      await player.press("[aria-label=" + to + "]");
+      await refresh(next);
+    }
+    assert.ok(black.find(".mateFlash"));
+    assert.match(black.find(".praise").textContent, /мат/iu);
+    assert.ok(white.find(".roast"));
+    assert.equal(white.find(".mateFlash"), null);
+  } finally {
+    a.w.close();
+    b.w.close();
+  }
+});
