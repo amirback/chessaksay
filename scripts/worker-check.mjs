@@ -55,12 +55,19 @@ try {
   assert.equal((await a("login")).me.id, fox.id);
   await a("friend", { other: tiger.id, action: "add" });
   await b("friend", { other: fox.id, action: "accept" });
+  const cursor = (await b("sync")).me.alert;
   await a("send", { other: tiger.id, body: "Шах!" });
+  const notice = await b("alerts", { after: cursor });
+  assert.equal(notice.contacts[0].body, "Шах!");
   assert.equal(
     (await b("messages", { other: fox.id })).messages[0].body,
     "Шах!",
   );
   await a("queue", { mode: "3+2", rated: true, other: tiger.id });
+  assert.equal(
+    (await b("alerts", { after: notice.alert })).contacts[0].mode,
+    "3+2",
+  );
   const g = (await b("accept", { other: fox.id })).game;
   const [white, black] = g.w === fox.id ? [a, b] : [b, a];
   assert.equal(

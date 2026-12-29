@@ -60,7 +60,7 @@ async function handle(db, auth, data, signal, identity) {
   let me =
     identity ??
     (await first(
-      "SELECT " + fields + ",active FROM players WHERE auth=?",
+      "SELECT " + fields + ",active,alert FROM players WHERE auth=?",
       auth,
     ));
   if (!me) {
@@ -76,7 +76,7 @@ async function handle(db, auth, data, signal, identity) {
         keyForName(data.initialName || "Horse" + String(id).slice(-5)),
       );
       me = await first(
-        "SELECT " + fields + ",active FROM players WHERE auth=?",
+        "SELECT " + fields + ",active,alert FROM players WHERE auth=?",
         auth,
       );
     }
@@ -91,6 +91,34 @@ async function handle(db, auth, data, signal, identity) {
       (await relation())?.status === "ok",
       "Сначала добавьте игрока в друзья",
     );
+  const contactsFor = () =>
+    all(
+      `SELECT p.id,p.name,p.avatar,p.elo,p.city,p.seen,f.status,f.sender,m.body,m.sent,m.id AS mid,m.sender AS author,
+ (SELECT count(*) FROM messages WHERE a=f.a AND b=f.b AND opened=0 AND sender=p.id) AS unread,
+ q.mode,q.rated,q.invitation FROM friends f JOIN players p ON p.id=CASE WHEN f.a=? THEN f.b ELSE f.a END
+ LEFT JOIN messages m ON m.id=(SELECT id FROM messages WHERE a=f.a AND b=f.b ORDER BY id DESC LIMIT 1)
+ LEFT JOIN queue q ON q.player=p.id AND q.target=? AND q.stamp>?
+ WHERE (f.a=? OR f.b=?) AND (f.status!='blocked' OR f.sender=?) ORDER BY m.sent DESC`,
+      id,
+      id,
+      Date.now() - 30000,
+      id,
+      id,
+      id,
+    );
+
+  if (op === "alerts") {
+    // Wait on a single indexed row. Load messages and invitations only on change.
+    for (let i = 0; i < (data.wait ? 17 : 1); i++) {
+      if (i) await sleep(260);
+      if (signal?.aborted) break;
+      const v = i
+        ? (await first("SELECT alert FROM players WHERE id=?", id))?.alert
+        : me.alert;
+      if (v !== data.after) return { alert: v, contacts: await contactsFor() };
+    }
+    return { unchanged: true };
+  }
   function decodeGame(row) {
     requireThat(row, "Партия не найдена");
     return {
@@ -452,6 +480,10 @@ async function handle(db, auth, data, signal, identity) {
           id,
           now - 350,
         ),
+        sql(
+          "UPDATE players SET alert=alert+1 WHERE id=? AND changes()=1",
+          other,
+        ),
       );
     }
     if (!data.before)
@@ -496,16 +528,31 @@ async function handle(db, auth, data, signal, identity) {
       "Уже есть активная партия",
     );
     if (other) await friend();
-    await run(
-      "INSERT OR REPLACE INTO queue SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM players WHERE id=? AND active IS NULL)",
-      id,
-      other || null,
-      data.mode,
-      +!!data.rated,
-      now,
-      id,
-    );
-  } else if (op === "cancel") await run("DELETE FROM queue WHERE player=?", id);
+    const old = await first("SELECT target FROM queue WHERE player=?", id);
+    const notify = new Set([old?.target, other].filter(Boolean));
+    await db.batch([
+      sql(
+        "INSERT OR REPLACE INTO queue(player,target,mode,rated,stamp,invitation) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM players WHERE id=? AND active IS NULL)",
+        id,
+        other || null,
+        data.mode,
+        +!!data.rated,
+        now,
+        other ? uid() : null,
+        id,
+      ),
+      ...Array.from(notify, (target) =>
+        sql("UPDATE players SET alert=alert+1 WHERE id=?", target),
+      ),
+    ]);
+  } else if (op === "cancel")
+    await db.batch([
+      sql(
+        "UPDATE players SET alert=alert+1 WHERE id=(SELECT target FROM queue WHERE player=?)",
+        id,
+      ),
+      sql("DELETE FROM queue WHERE player=?", id),
+    ]);
   else if (op === "reject")
     await run("DELETE FROM queue WHERE player=? AND target=?", other, id);
   else requireThat(["sync", "accept"].includes(op));
@@ -595,22 +642,10 @@ async function handle(db, auth, data, signal, identity) {
     game = await present(
       await play(await readGame(me.active || data.gid), "sync"),
     );
-    if (game.result) me = await player(id);
+    if (game.result) me = { ...(await player(id)), alert: me.alert };
   }
-  const contacts = await all(
-    `SELECT p.id,p.name,p.avatar,p.elo,p.city,p.seen,f.status,f.sender,m.body,m.sent,
- (SELECT count(*) FROM messages WHERE a=f.a AND b=f.b AND opened=0 AND sender=p.id) AS unread,
- q.mode,q.rated FROM friends f JOIN players p ON p.id=CASE WHEN f.a=? THEN f.b ELSE f.a END
- LEFT JOIN messages m ON m.id=(SELECT id FROM messages WHERE a=f.a AND b=f.b ORDER BY id DESC LIMIT 1)
- LEFT JOIN queue q ON q.player=p.id AND q.target=? AND q.stamp>?
- WHERE (f.a=? OR f.b=?) AND (f.status!='blocked' OR f.sender=?) ORDER BY m.sent DESC`,
-    id,
-    id,
-    cutoff,
-    id,
-    id,
-    id,
-  );
+  const contacts = await contactsFor();
+  me.google = auth.startsWith("google:");
   return { me, game, contacts, q };
 }
 export async function api(request, db, auth) {
@@ -633,6 +668,7 @@ export async function api(request, db, auth) {
     if (auth === undefined)
       auth = await authenticate(request, db, data, headers, session);
     delete data.initialName;
+    if (data.op === "google") data.op = "sync";
     if (data.op === "register" || data.op === "login") {
       data.initialName = data.login.trim().normalize("NFC");
       data.op = "sync";

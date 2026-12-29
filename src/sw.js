@@ -1,8 +1,11 @@
-const cacheName = "horst-league-v3";
+const cacheName = "horst-sky-v4";
 const files = [
   "/",
   "/app.js",
   "/style.css",
+  "/champion.webp",
+  "/kingdom.webp",
+  "/towers.webp",
   "/icon-192.png",
   "/icon-512.png",
   "/manifest.webmanifest",

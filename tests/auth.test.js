@@ -65,3 +65,34 @@ test("can cancel a new registration using its password", async () => {
   assert.equal((await call({ op: "sync" }, cookie)).body.me, null);
   assert.equal((await call({ op: "login", ...credentials })).code, 400);
 });
+
+test("Google sessions use verified Netlify provider and stable subject only", async (t) => {
+  const id = crypto.randomUUID();
+  const access = "mock-identity-session-" + crypto.randomUUID();
+  let provider = "email";
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "https://horstchess.netlify.app/.netlify/identity/user");
+    assert.equal(init.headers.Authorization, "Bearer " + access);
+    return Response.json({
+      id,
+      email: "test@example.org",
+      app_metadata: { provider },
+    });
+  });
+  assert.equal((await call({ op: "google", id })).code, 400);
+  assert.equal((await call({ op: "google", access })).code, 400);
+  provider = "google";
+  const first = await call({ op: "google", access });
+  assert.equal(first.code, 200);
+  assert.equal(first.body.me.google, true);
+  assert.equal(first.body.me.elo, 167);
+  assert.equal(
+    (await call({ op: "sync" }, first.cookie.split(";")[0])).body.me.id,
+    first.body.me.id,
+  );
+  assert.equal(
+    (await call({ op: "google", access })).body.me.id,
+    first.body.me.id,
+  );
+  assert.ok(!JSON.stringify(first).includes("test@example.org"));
+});

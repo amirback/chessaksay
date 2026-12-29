@@ -66,6 +66,55 @@ export async function authenticate(req, db, data, headers, session) {
         "; Path=/; HttpOnly; SameSite=Lax" +
         (new URL(req.url).protocol === "https:" ? "; Secure" : ""),
     );
+  async function issue(owner) {
+    const secret = random();
+    await db.batch([
+      db
+        .prepare("INSERT INTO sessions VALUES(?,?,?)")
+        .bind(await digest(secret), owner, now + lifetime * 1000),
+      db
+        .prepare(
+          "DELETE FROM sessions WHERE token IN (SELECT token FROM sessions WHERE expires<=? LIMIT 50)",
+        )
+        .bind(now),
+      db
+        .prepare(
+          "DELETE FROM limits WHERE scope IN (SELECT scope FROM limits WHERE expires<=? LIMIT 50)",
+        )
+        .bind(now),
+    ]);
+    setCookie(secret, lifetime);
+    return owner;
+  }
+  if (op === "google") {
+    // Use the fixed tenant's Identity user endpoint to authenticate the
+    // browser session. Never trust an email, display name or client JWT payload.
+    const jwt = typeof data.access === "string" ? data.access : "";
+    const invalid = "Не удалось подтвердить вход через Google";
+    requireThat(/^[a-zA-Z0-9_.-]{32,8192}$/.test(jwt), invalid);
+    const ip = req.headers.get("cf-connecting-ip");
+    if (ip) await rate(db, "google:" + (await digest(ip)), 60, 600);
+    const res = await fetch(
+      "https://horstchess.netlify.app/.netlify/identity/user",
+      {
+        headers: { Authorization: "Bearer " + jwt },
+        redirect: "error",
+        signal: AbortSignal.timeout(7000),
+      },
+    );
+    requireThat(
+      res.ok && res.headers.get("content-type")?.includes("application/json"),
+      invalid,
+    );
+    const user = await res.json();
+    requireThat(
+      user.app_metadata?.provider === "google" &&
+        typeof user.id === "string" &&
+        /^[a-f0-9-]{36}$/i.test(user.id),
+      invalid,
+    );
+    return issue("google:" + user.id);
+  }
   if (op === "cancelRegistration") {
     requireThat(
       token && typeof data.password === "string" && data.password.length <= 128,
@@ -163,29 +212,12 @@ export async function authenticate(req, db, data, headers, session) {
       );
       owner = account.owner;
     }
-    const secret = random();
-    await db.batch([
-      db
-        .prepare("INSERT INTO sessions VALUES(?,?,?)")
-        .bind(await digest(secret), owner, now + lifetime * 1000),
-      db
-        .prepare(
-          "DELETE FROM sessions WHERE token IN (SELECT token FROM sessions WHERE expires<=? LIMIT 50)",
-        )
-        .bind(now),
-      db
-        .prepare(
-          "DELETE FROM limits WHERE scope IN (SELECT scope FROM limits WHERE expires<=? LIMIT 50)",
-        )
-        .bind(now),
-    ]);
-    setCookie(secret, lifetime);
-    return owner;
+    return issue(owner);
   }
   if (!token || op === "top") return null;
   const match = await db
     .prepare(
-      `SELECT s.owner,p.id,p.name,p.avatar,p.elo,p.wins,p.losses,p.draws,p.seen,p.city,p.active
+      `SELECT s.owner,p.id,p.name,p.avatar,p.elo,p.wins,p.losses,p.draws,p.seen,p.city,p.active,p.alert
    FROM sessions s JOIN players p ON p.auth=s.owner WHERE s.token=? AND s.expires>?`,
     )
     .bind(token, now)

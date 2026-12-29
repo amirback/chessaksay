@@ -51,6 +51,9 @@ async function open(auth) {
 test("guest board, bot, move and reply, resign, login", async () => {
   const { w, d, press, find, byText } = await open(null);
   try {
+    assert.equal(d.querySelectorAll(".type").length, 0);
+    assert.equal(find(".timeGrid"), null);
+    await press(".battle");
     assert.equal(d.querySelectorAll(".type").length, 3);
     await press(".primary");
     assert.ok(find(".signin input"));
@@ -75,6 +78,8 @@ test("two profiles meet and make a move", async () => {
   const a = await open("abc"),
     b = await open("xyz");
   try {
+    await a.press(".battle");
+    await b.press(".battle");
     await a.press(".primary");
     await b.press(".primary");
     await wait(1450);
@@ -165,6 +170,7 @@ test("friends by ID, message and reply in the UI", async () => {
 test("new lobby changes clock, music and banter settings", async () => {
   const { w, press, find, byText } = await open(null);
   try {
+    await press(".battle");
     await byText("3 мин");
     assert.ok(find(".timeLine .picked").textContent.includes("3 мин"));
     await press(".sound");
@@ -196,6 +202,8 @@ test("Aksay profile, optional city and checkmate celebration", async () => {
     await b.byText("Рейтинг");
     assert.match(b.find(".dialog").textContent, /Аксай/);
     await b.press(".dialog header button");
+    await a.press(".battle");
+    await b.press(".battle");
     await a.press(".launch .primary");
     await b.press(".launch .primary");
     await refresh(a);
@@ -225,6 +233,43 @@ test("Aksay profile, optional city and checkmate celebration", async () => {
     assert.ok(white.find(".lobby"));
     await refresh(black);
     assert.ok(black.find(".lobby"));
+  } finally {
+    a.w.close();
+    b.w.close();
+  }
+});
+
+test("live message and invitation banners without refreshing", async () => {
+  const a = await open("alert-A"),
+    b = await open("alert-B");
+  try {
+    const id = +a.find(".account small").textContent.split(" ")[1];
+    const other = +b.find(".account small").textContent.split(" ")[1];
+    const send = async (w, body) => {
+      const r = await w.fetch("/api", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      assert.ok(r.ok);
+      return r.json();
+    };
+    await send(a.w, { op: "friend", other, action: "add" });
+    await send(b.w, { op: "friend", other: id, action: "accept" });
+    await b.byText("Рейтинг");
+    await send(a.w, { op: "send", other, body: "На блиц?" });
+    await wait(640);
+    assert.match(b.find(".notice").textContent, /На блиц/);
+    await b.press(".peek");
+    assert.match(b.find(".bubble").textContent, /На блиц/);
+    await send(a.w, { op: "queue", mode: "3+2", other, rated: true });
+    await wait(620);
+    assert.match(b.find(".notice.challenge").textContent, /3 \+ 2/);
+    await b.press(".challenge .mini");
+    assert.ok(b.find(".board"));
+    assert.equal(b.find(".notice"), null);
+    await b.byText("Сдаться");
+    await b.press(".dialog .primary");
   } finally {
     a.w.close();
     b.w.close();

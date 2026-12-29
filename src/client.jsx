@@ -1,3 +1,6 @@
+import { Lobby, Sky } from "./lobby";
+import { Notices, useInbox } from "./alerts";
+import { GoogleButton, finishGoogle, callback } from "./identity";
 import React, { useState as state, useRef, useMemo, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -182,6 +185,8 @@ function App() {
   const [mode, pick] = setting("mode", "10+0"),
     [rated, rate] = setting("rated", true),
     [level, setLevel] = setting("level", 1);
+  const [setup, configure] = state(false);
+  const [logging, loginPending] = state(callback);
   const [kind, choose] = state(0),
     bot = kind === 2,
     [game, setGame] = state(null),
@@ -286,6 +291,7 @@ function App() {
       show("");
     }
     if (g.result && !g.review) review(null);
+    configure(false);
     setGame(g);
   }
   async function sync(op = "sync", args = {}, signal) {
@@ -309,7 +315,15 @@ function App() {
         }
         return;
       }
-      update(res);
+      update((old) =>
+        old.me && old.me.id === res.me?.id && old.me.alert > res.me.alert
+          ? {
+              ...res,
+              contacts: old.contacts,
+              me: { ...res.me, alert: old.me.alert },
+            }
+          : res,
+      );
       if (res.game) {
         apply(res.game);
         if (!game) rotate(res.game.b === res.me.id);
@@ -366,10 +380,27 @@ function App() {
     }
   }
   useEffect(() => {
-    const t = setTimeout(() => showSplash(false), 1100);
+    const t = setTimeout(() => showSplash(false), 1020);
     return () => clearTimeout(t);
   }, []);
+  useInbox(me, request, update);
   useEffect(() => {
+    if (!callback) return;
+    finishGoogle(request)
+      .then((res) => {
+        if (res?.me) {
+          update(res);
+          message("Вход выполнен");
+        }
+      })
+      .catch(() => {
+        show("login");
+        message("Вход через Google не завершён. Попробуй ещё раз.");
+      })
+      .finally(() => loginPending(false));
+  }, []);
+  useEffect(() => {
+    if (logging) return;
     let done = false,
       timeout;
     let rounds = 0,
@@ -416,14 +447,17 @@ function App() {
       clearTimeout(timeout);
       document.removeEventListener("visibilitychange", focus);
     };
-  }, [game?.id, !!active, !!q, modal]);
+  }, [game?.id, !!active, !!q, modal, logging]);
   useEffect(() => {
     const key = (e) => {
-      if (e.key === "Escape") show("");
+      if (e.key === "Escape") {
+        if (modal) show("");
+        else configure(false);
+      }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [modal]);
   useEffect(() => {
     if (!active) return;
     const t = setInterval(() => tick(Date.now()), 200);
@@ -496,6 +530,7 @@ function App() {
     document.documentElement.scrollTop = 0;
     sequence.current++;
     watching.current?.abort();
+    configure(false);
     setGame(null);
     rotate(false);
     review(null);
@@ -505,8 +540,10 @@ function App() {
     if (id === "play" && game && (game.result || game.review)) quit();
     else if (id === "play" && active) show("home");
     else if (id === "play" && q) run("cancel");
-    else if (id === "play") show("");
-    else show(id);
+    else if (id === "play") {
+      configure(false);
+      show("");
+    } else show(id);
   }
   const iconCounts = { friends: requests + invitations.length, chats: unread };
   const result =
@@ -558,7 +595,12 @@ function App() {
   return (
     <>
       <audio ref={audio} src="/groove.mp3" loop preload="none" playsInline />
-      <div className="app">
+      <div
+        className={
+          "app " + (game ? "matchView" : setup || q ? "setupView" : "menuView")
+        }
+      >
+        {!game && <Sky />}
         <aside>
           <button className="brand" onClick={() => nav("play")}>
             <Logo />
@@ -613,22 +655,25 @@ function App() {
             </button>
           </div>
         </aside>
-        {!game && !q ? (
-          <main className="lobby">
-            <section className="poster" aria-label="Аксайская лига">
-              <div className="motto">Аксайская лига</div>
-              <div
-                className="stallion"
-                role="img"
-                aria-label="Конь с развевающейся гривой и листом"
-              />
-              <p className="tagline">
-                В Аксае и так мало развлечений — заходи, хоть в шахматы кого-то
-                унизь.
-              </p>
-            </section>
+        {!game && !q && !setup ? (
+          <Lobby
+            start={(i) => {
+              choose(i);
+              configure(true);
+            }}
+          />
+        ) : !game && !q ? (
+          <main className="configure">
             <section className="selection">
-              <h1>Новая партия</h1>
+              <div className="modeTitle">
+                <button
+                  aria-label="В главное меню"
+                  onClick={() => configure(false)}
+                >
+                  <ChevronLeft />
+                </button>
+                <h1>Новая партия</h1>
+              </div>
               <div className="gameTypes">
                 {["Онлайн", "С другом", "С ботом"].map((name, i) => {
                   const Icon = [Globe2, Users, Bot][i];
@@ -707,7 +752,7 @@ function App() {
                     ? "Вызвать друга"
                     : bot
                       ? "Играть с ботом"
-                      : "Играть онлайн"}
+                      : "Найти соперника"}
                 </button>
               </div>
             </section>
@@ -912,11 +957,12 @@ function App() {
           </main>
         )}
       </div>
-      {invitations.length > 0 && !modal && !active && !game && (
-        <button className="invite" onClick={() => show("friends")}>
-          <Swords />
-          {invitations[0].name} вызывает на партию
-        </button>
+      <Notices {...context} busy={busy} />
+      {logging && (
+        <div className="overlay googlePending" role="status">
+          <LoaderCircle className="spin" />
+          Входим через Google…
+        </div>
       )}
       {modal && (
         <div
@@ -1104,7 +1150,7 @@ function quip(game) {
   return lines[parseInt(game.id.slice(0, 5), 16) % lines.length];
 }
 function SignIn({ show, fail, sync }) {
-  const [create, creating] = state(true),
+  const [create, creating] = state(false),
     [pending, submit] = state(false);
   const [login, typing] = state(""),
     [password, secret] = state("");
@@ -1116,8 +1162,10 @@ function SignIn({ show, fail, sync }) {
         if (pending) return;
         submit(true);
         try {
-          await request(create ? "register" : "login", { login, password });
-          const res = await request("sync");
+          const res = await request(create ? "register" : "login", {
+            login,
+            password,
+          });
           if (!res.me)
             throw Error("Включите cookie для этого сайта, чтобы войти");
           await sync();
@@ -1129,6 +1177,7 @@ function SignIn({ show, fail, sync }) {
         }
       }}
     >
+      <GoogleButton fail={fail} pending={pending} />
       <div className="tabs">
         {["Регистрация", "Вход"].map((v, i) => (
           <button
@@ -1267,7 +1316,7 @@ function Profile({ me, user, show, sync, message, fail }) {
       >
         Сохранить
       </button>
-      {!me.wins && !me.losses && !me.draws && (
+      {!me.google && !me.wins && !me.losses && !me.draws && (
         <details>
           <summary>Отменить регистрацию</summary>
           <p>Пустой профиль и доступ к нему будут удалены навсегда.</p>

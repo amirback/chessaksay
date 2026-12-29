@@ -1,6 +1,6 @@
 import React from "react";
 export function Logo() {
-  return <img className="emblem" src="/icon-192.png" alt="" />;
+  return <img className="emblem" src="/champion.webp" alt="" />;
 }
 export function Avatar({ n = 0 }) {
   return (
