@@ -1164,7 +1164,14 @@ function App() {
               </button>
             </header>
             {modal === "admin" ? (
-              <Admin me={me} request={request} message={message} fail={fail} />
+              me && (
+                <Admin
+                  me={me}
+                  request={request}
+                  message={message}
+                  fail={fail}
+                />
+              )
             ) : modal === "settings" ? (
               <>
                 <div data-music className="musicSettings">
@@ -1327,7 +1334,7 @@ function App() {
             ) : modal === "profile" || modal === "login" ? (
               <Profile {...context} />
             ) : modal === "top" || modal === "history" ? (
-              <Ranking {...context} history={modal === "history"} />
+              <Ranking key={modal} {...context} history={modal === "history"} />
             ) : modal === "chats" ? (
               <Chats {...context} />
             ) : (
