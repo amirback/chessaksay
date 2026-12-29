@@ -881,14 +881,6 @@ function App() {
                     else if (index !== null) review(null);
                   }}
                 />
-                {game.result === mine &&
-                  game.reason === "Мат" &&
-                  !game.review && (
-                    <div className="mateFlash" aria-hidden="true">
-                      <Trophy />
-                      Мат!<strong>{congratulate(game)}</strong>
-                    </div>
-                  )}
                 {seat(flip ? "b" : "w")}
               </section>
             )}{" "}
@@ -946,7 +938,7 @@ function App() {
                           ? "Бот думает…"
                           : "Ход соперника"}
                   </h2>
-                  {game.result === mine && !game.review && (
+                  {banter && game.result === mine && !game.review && (
                     <div role="status" className="praise">
                       <Trophy size={26} />
                       <span>{congratulate(game)}</span>
@@ -1063,13 +1055,20 @@ function App() {
           </main>
         )}
       </div>
+      {game?.result && game.result === mine && !game.review && (
+        <ResultFlash
+          key={game.id}
+          win={game.reason === "Мат" ? "Шах и мат!" : "Победа!"}
+          line={banter ? congratulate(game) : null}
+        />
+      )}
       {game?.result === "d" && !game.review && (
-        <MateLoss key={game.id} draw line={banter ? quip(game) : null} />
+        <ResultFlash key={game.id} draw line={banter ? quip(game) : null} />
       )}
       {game?.reason === "Мат" &&
         !game.review &&
         game.result === (mine === "w" ? "b" : "w") && (
-          <MateLoss key={game.id} line={banter ? quip(game) : null} />
+          <ResultFlash key={game.id} line={banter ? quip(game) : null} />
         )}
       <Notices {...context} busy={busy} />
       {logging && (
@@ -1160,7 +1159,7 @@ function App() {
                   )}
                 </div>
                 <Switch v={banter} set={switchBanter}>
-                  Подколы после поражения
+                  Реплики после партии
                 </Switch>
                 <Switch v={sound} set={switchSound}>
                   Звук ходов
@@ -1276,22 +1275,35 @@ function App() {
     </>
   );
 }
+const victories = {
+  Мат: [
+    "СЮДА, БЛЯТЬ! Вы видели этот мат?!",
+    "Ебать, я жёсткий! Кто записал этот мат?!",
+    "Алло, скорая? Тут короля матом переехали!",
+    "Я ему мат поставил, а он ещё дебют гуглит, блять!",
+    "Аксай, вы видели?! Шах и мат, нахуй!",
+    "Какой, бля, читер? Я сам этот мат в первый раз вижу!",
+    "Пацаны, я этот мат рассчитал! Ну, почти, блять.",
+    "Он просил без мата. А я как, блять, выиграю?!",
+  ],
+  Сдача: [
+    "Ебать, как я его закрутил! Сам сдался, пацаны!",
+    "Я только размялся, а он уже сдался, блять!",
+    "Сюда, бля! Дожал до сдачи в соляного!",
+    "Он сдался?! Бля, хорошо, что мой зевок не заметил!",
+  ],
+  "Время вышло": [
+    "СЮДА! Пока он думал, я у него всё время спиздил!",
+    "Ноль на часах! Ебать, как я его на флаге поймал!",
+    "Ну чё, придумал ход? Время вышло, блять!",
+    "Тик-так, нахуй! По времени забираю!",
+  ],
+};
 function congratulate(game) {
-  if (game.reason === "Время вышло")
-    return "Флаг упал. У соперника время вышло, а у тебя — победа!";
-  if (game.reason !== "Мат")
-    return "Белый флаг на доске. Соперник сдался, победа твоя!";
-  const lines = [
-    "За мат в Казахстане 69к штраф, если чё)) Шучу, это ж шахматы.",
-    "Не матерись ты так много, у него уже короля нет))",
-    "Он просил без мата. Ты, блин, даже на доске не сдержался.",
-    "Охренеть, какой мат! Ты хоть сам понял, что сделал?",
-    "Это был пиздец. В смысле мат. В смысле и то и другое.",
-    "Мат принял. А теперь объясни пацанам, что это был план, а не мисклик.",
-    "В Аксае тихо. Только где-то один крикнул «да бля, как?!» Мат.",
-    "Шах, мат, ёпт. Красиво закрыл вопрос.",
-  ];
-  return lines[parseInt(game.id.slice(-5), 16) % lines.length];
+  const lines = victories[game.reason];
+  return lines
+    ? lines[parseInt(game.id.slice(-5), 16) % lines.length]
+    : "Сюда, блять! Эту партию я забираю!";
 }
 // Short lobby reactions supplied by the player. Keep the same line in the recap.
 const reactions = [
@@ -1308,7 +1320,7 @@ const reactions = [
   "Да завали ты ебало, дай я раунд доиграю!",
   "Сука, да вы заебали уже пиздеть! Дайте поиграть, блять!",
 ];
-function MateLoss({ line, draw }) {
+function ResultFlash({ line, draw, win }) {
   const [visible, display] = state(true);
   useEffect(() => {
     const timeout = setTimeout(() => display(false), 2700);
@@ -1316,10 +1328,14 @@ function MateLoss({ line, draw }) {
   }, []);
   if (!visible) return null;
   return (
-    <div className="lossLayer" role="status" aria-atomic="true">
+    <div
+      className={win ? "winLayer" : "lossLayer"}
+      role="status"
+      aria-atomic="true"
+    >
       <div className="lossPlate">
         <div className="lossHeading">
-          {draw ? "Ничья" : "Тебе поставили мат"}
+          {win || (draw ? "Ничья" : "Тебе поставили мат")}
         </div>
         {line && <div className="lossLine">«{line}»</div>}
       </div>

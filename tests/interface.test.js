@@ -114,6 +114,10 @@ test("two profiles meet and make a move", async () => {
     await black.press(".dialog .primary");
     await wait(1500);
     assert.equal(white.find("h1").textContent, "Победа");
+    assert.match(
+      white.find(".winLayer .lossLine").textContent,
+      /сдался|сдачи/iu,
+    );
   } finally {
     a.w.close();
     b.w.close();
@@ -177,7 +181,7 @@ test("new lobby changes clock, music and banter settings", async () => {
     await press(".sound");
     assert.equal(w.localStorage.getItem("arenaMusic"), "false");
     await press('[aria-label="Настройки"]');
-    await byText("Подколы после поражения");
+    await byText("Реплики после партии");
     assert.equal(w.localStorage.getItem("banter"), "false");
   } finally {
     w.close();
@@ -224,10 +228,17 @@ test("Aksay profile, optional city and checkmate celebration", async () => {
       await player.press("[aria-label=" + to + "]");
       await refresh(next);
     }
-    assert.ok(black.find(".mateFlash"));
+    assert.equal(
+      black.find(".winLayer .lossHeading").textContent,
+      "Шах и мат!",
+    );
+    assert.equal(
+      black.find(".winLayer .lossLine").textContent,
+      "«" + black.find(".praise").textContent + "»",
+    );
     assert.match(black.find(".praise").textContent, /мат/iu);
     assert.ok(white.find(".roast"));
-    assert.equal(white.find(".mateFlash"), null);
+    assert.equal(white.find(".winLayer"), null);
     assert.equal(black.find(".lossLayer"), null);
     assert.equal(white.find(".lossHeading").textContent, "Тебе поставили мат");
     assert.equal(
@@ -239,6 +250,7 @@ test("Aksay profile, optional city and checkmate celebration", async () => {
     assert.ok(white.find(".lossLayer"));
     await wait(800);
     assert.equal(white.find(".lossLayer"), null);
+    assert.equal(black.find(".winLayer"), null);
     assert.ok(white.find(".roast"));
     await black.press(".brand");
     await white.press("nav [aria-label=Играть]");

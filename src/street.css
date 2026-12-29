@@ -463,6 +463,7 @@ input {
     border: 0;
   }
 }
+.winLayer,
 .lossLayer {
   position: fixed;
   inset: 0;
@@ -488,6 +489,13 @@ input {
     inset 0 0 0 4px #130e0b,
     0 6px 0 #120c09,
     0 16px 40px #000a;
+}
+.winLayer .lossPlate {
+  color: #ffd47d;
+  border-color: #e7b259;
+  background:
+    linear-gradient(165deg, #87520ac9, #19120bf5 72%),
+    var(--metal) center/360px;
 }
 .lossHeading {
   font: 400 clamp(23px, 7.5vw, 42px)/1.16 Court;
@@ -523,6 +531,7 @@ input {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .winLayer,
   .lossLayer {
     animation: none;
   }
