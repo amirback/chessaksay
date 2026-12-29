@@ -86,11 +86,11 @@ export async function authenticate(req, db, data, headers, session) {
     setCookie(secret, lifetime);
     return owner;
   }
-  if (op === "google") {
+  if (op === "google" || op === "email") {
     // Use the fixed tenant's Identity user endpoint to authenticate the
     // browser session. Never trust an email, display name or client JWT payload.
     const jwt = typeof data.access === "string" ? data.access : "";
-    const invalid = "Не удалось подтвердить вход через Google";
+    const invalid = "Не удалось подтвердить вход";
     requireThat(/^[a-zA-Z0-9_.-]{32,8192}$/.test(jwt), invalid);
     const ip = req.headers.get("cf-connecting-ip");
     if (ip) await rate(db, "google:" + (await digest(ip)), 60, 600);
@@ -108,12 +108,13 @@ export async function authenticate(req, db, data, headers, session) {
     );
     const user = await res.json();
     requireThat(
-      user.app_metadata?.provider === "google" &&
+      user.app_metadata?.provider === op &&
+        (op !== "email" || !!user.confirmed_at) &&
         typeof user.id === "string" &&
         /^[a-f0-9-]{36}$/i.test(user.id),
       invalid,
     );
-    return issue("google:" + user.id);
+    return issue(op + ":" + user.id);
   }
   if (op === "cancelRegistration") {
     requireThat(

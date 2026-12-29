@@ -1,6 +1,7 @@
+import { preview, allowed } from "./premove";
 import { Lobby, Sky } from "./lobby";
 import { Notices, useInbox } from "./alerts";
-import { GoogleButton, finishGoogle, callback } from "./identity";
+import { GoogleButton, finishGoogle, callback, emailAuth } from "./identity";
 import React, { useState as state, useRef, useMemo, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -193,6 +194,16 @@ function App() {
     [index, review] = state(null),
     [flip, rotate] = state(false);
   const [music, switchMusic] = setting("arenaMusic", true);
+  const [pre, setPre] = setting("premoves", false);
+  const [depth, setDepth] = setting("preCount", 4);
+  const [queue, setQueue] = state([]);
+  const [track, setTrack] = state(null);
+  useEffect(
+    () => () => {
+      if (track) URL.revokeObjectURL(track.url);
+    },
+    [track],
+  );
   const [banter, switchBanter] = setting("banter", true);
   const [volume, setVolume] = setting("volume", 0.35);
   const audio = useRef(null);
@@ -370,6 +381,7 @@ function App() {
       } else await sync(op, args);
     } catch (e) {
       if (op === "move") {
+        setQueue([]);
         setGame(game);
         sync();
       }
@@ -395,7 +407,7 @@ function App() {
       })
       .catch(() => {
         show("login");
-        message("Вход через Google не завершён. Попробуй ещё раз.");
+        message("Вход не завершён. Проверь подтверждение или войди снова.");
       })
       .finally(() => loginPending(false));
   }, []);
@@ -526,6 +538,40 @@ function App() {
     if (game.local) setGame(localMove(game, m));
     else run("move", m);
   }
+  const planning = pre && active && index === null && turn !== mine;
+  const planBoard = useMemo(
+    () => (planning ? preview(board, mine, queue) : null),
+    [board, planning, mine, queue],
+  );
+  useEffect(() => {
+    if (!queue.length) return;
+    if (
+      !pre ||
+      !active ||
+      index !== null ||
+      queue[0].gid !== game.id ||
+      (!planBoard && planning)
+    ) {
+      setQueue([]);
+      return;
+    }
+    if (turn !== mine || busy || lock.current) return;
+    const { gid, ...next } = queue[0];
+    if (!allowed(board, next)) {
+      setQueue([]);
+      message("Позиция изменилась. Очередь сброшена");
+      return;
+    }
+    setQueue(queue.slice(1));
+    move(next);
+  }, [queue, board, pre, active, index, turn, mine, busy, game?.id]);
+  useEffect(() => {
+    const cancel = (e) => {
+      if (e.key === "Escape") setQueue([]);
+    };
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, []);
   function quit() {
     document.documentElement.scrollTop = 0;
     sequence.current++;
@@ -594,7 +640,22 @@ function App() {
   };
   return (
     <>
-      <audio ref={audio} src="/night.mp3" loop preload="none" playsInline />
+      <audio
+        ref={audio}
+        src={track?.url || "/night.mp3"}
+        onLoadedData={() => {
+          if (music && !document.hidden) playMusic();
+        }}
+        onError={() => {
+          if (track) {
+            setTrack(null);
+            message("Не удалось открыть файл. Выбери MP3.");
+          }
+        }}
+        loop
+        preload="none"
+        playsInline
+      />
       <div
         className={
           "app " + (game ? "matchView" : setup || q ? "setupView" : "menuView")
@@ -763,12 +824,30 @@ function App() {
               <section className="arena">
                 {seat(flip ? "w" : "b")}
                 <Board
-                  board={board}
+                  board={planBoard || board}
+                  queued={planning ? queue : []}
                   flip={flip}
                   hints={hints}
                   theme={theme}
-                  onMove={move}
-                  enabled={active && turn === mine && !busy && index === null}
+                  onMove={
+                    planning
+                      ? (m) => {
+                          if (queue.length >= depth)
+                            return message("Очередь заполнена");
+                          setQueue([...queue, { ...m, gid: game.id }]);
+                        }
+                      : move
+                  }
+                  enabled={
+                    !!planBoard ||
+                    !!(
+                      active &&
+                      turn === mine &&
+                      !busy &&
+                      index === null &&
+                      !queue.length
+                    )
+                  }
                   notify={() => {
                     if (!game) message("Выберите режим и нажмите «Играть»");
                     else if (index !== null) review(null);
@@ -783,6 +862,15 @@ function App() {
                     </div>
                   )}
                 {seat(flip ? "b" : "w")}
+                {planning && queue.length > 0 && (
+                  <button
+                    className="clearPlan"
+                    onClick={() => setQueue([])}
+                    aria-label="Отменить предходы"
+                  >
+                    Предходы {queue.length}/{depth} · Сбросить <X />
+                  </button>
+                )}
               </section>
             )}{" "}
             <section className="panel">
@@ -847,7 +935,6 @@ function App() {
                   )}
                   {banter &&
                     game.result &&
-                    game.result !== "d" &&
                     mine !== game.result &&
                     !game.review && (
                       <div role="status" className="roast">
@@ -957,6 +1044,9 @@ function App() {
           </main>
         )}
       </div>
+      {game?.result === "d" && !game.review && (
+        <MateLoss key={game.id} draw line={banter ? quip(game) : null} />
+      )}
       {game?.reason === "Мат" &&
         !game.review &&
         game.result === (mine === "w" ? "b" : "w") && (
@@ -966,7 +1056,7 @@ function App() {
       {logging && (
         <div className="overlay googlePending" role="status">
           <LoaderCircle className="spin" />
-          Входим через Google…
+          Входим…
         </div>
       )}
       {modal && (
@@ -1006,6 +1096,67 @@ function App() {
                     />
                   )}
                 </div>
+                <div data-music className="trackPick">
+                  <label>
+                    Своя музыка
+                    <input
+                      type="file"
+                      accept="audio/*"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const url = URL.createObjectURL(file);
+                        setTrack({ url, name: file.name });
+                        switchMusic(true);
+                        audio.current.src = url;
+                        playMusic();
+                      }}
+                    />
+                  </label>
+                  <small>
+                    {track
+                      ? track.name
+                      : "Файл играет только на этом устройстве до перезагрузки."}
+                  </small>
+                  {track && (
+                    <button
+                      className="secondary"
+                      onClick={() => {
+                        setTrack(null);
+                        audio.current.src = "/night.mp3";
+                        if (music) playMusic();
+                      }}
+                    >
+                      Вернуть встроенную музыку
+                    </button>
+                  )}
+                </div>
+                <Switch v={pre} set={setPre}>
+                  Предварительные ходы
+                </Switch>
+                {pre && (
+                  <>
+                    <div className="times">
+                      {[2, 3, 4].map((n) => (
+                        <button
+                          key={n}
+                          className={n === depth ? "picked" : ""}
+                          onClick={() => {
+                            setDepth(n);
+                            setQueue((q) => q.slice(0, n));
+                          }}
+                        >
+                          {n} хода
+                        </button>
+                      ))}
+                    </div>
+                    <small>
+                      Пока соперник думает, сделай ходы на доске. Если ход
+                      станет невозможен, очередь сбросится. Для отмены нажми
+                      «Сбросить» или Esc.
+                    </small>
+                  </>
+                )}
                 <Switch v={banter} set={switchBanter}>
                   Подколы после поражения
                 </Switch>
@@ -1155,7 +1306,7 @@ const reactions = [
   "Да завали ты ебало, дай я раунд доиграю!",
   "Сука, да вы заебали уже пиздеть! Дайте поиграть, блять!",
 ];
-function MateLoss({ line }) {
+function MateLoss({ line, draw }) {
   const [visible, display] = state(true);
   useEffect(() => {
     const timeout = setTimeout(() => display(false), 2700);
@@ -1165,13 +1316,31 @@ function MateLoss({ line }) {
   return (
     <div className="lossLayer" role="status" aria-atomic="true">
       <div className="lossPlate">
-        <div className="lossHeading">Тебе поставили мат</div>
+        <div className="lossHeading">
+          {draw ? "Ничья" : "Тебе поставили мат"}
+        </div>
         {line && <div className="lossLine">«{line}»</div>}
       </div>
     </div>
   );
 }
 function quip(game) {
+  if (game.result === "d") {
+    if (game.reason === "Пат")
+      return "Бля, королю даже выйти некуда. А мат где?!";
+    if (game.reason === "Повторение позиции")
+      return "Третий раз одно и то же. Вас, бля, заело?";
+    if (game.reason === "Недостаточно фигур")
+      return "Всё сожрали, бля. Чем теперь мат ставить?";
+    const lines = [
+      "Ебать, наигрались. По пол-очка и по домам.",
+      "Два гения, бля. Одну победу на двоих не поделили.",
+      "Столько возни, а победил в итоге хрен знает кто.",
+      "Бля, давайте ещё раз. Я только разогрелся!",
+      "Кто тут лучший? Да хрен его знает, ещё партию!",
+    ];
+    return lines[parseInt(game.id.slice(0, 6), 16) % lines.length];
+  }
   if (game.reason === "Мат")
     return reactions[parseInt(game.id.slice(0, 6), 16) % reactions.length];
   const lines = [
@@ -1188,6 +1357,7 @@ function quip(game) {
   return lines[parseInt(game.id.slice(0, 5), 16) % lines.length];
 }
 function SignIn({ show, fail, sync }) {
+  const [notice, inform] = state("");
   const [create, creating] = state(false),
     [pending, submit] = state(false);
   const [login, typing] = state(""),
@@ -1200,10 +1370,21 @@ function SignIn({ show, fail, sync }) {
         if (pending) return;
         submit(true);
         try {
-          const res = await request(create ? "register" : "login", {
-            login,
-            password,
-          });
+          inform("");
+          const res = login.includes("@")
+            ? await emailAuth(request, create, login, password)
+            : await request(create ? "register" : "login", {
+                login,
+                password,
+              });
+          if (!res) {
+            inform(
+              "Открой письмо от Netlify и подтверди адрес. Если письма нет, проверь спам.",
+            );
+            creating(false);
+            secret("");
+            return;
+          }
           if (!res.me)
             throw Error("Включите cookie для этого сайта, чтобы войти");
           await sync();
@@ -1229,13 +1410,13 @@ function SignIn({ show, fail, sync }) {
         ))}
       </div>
       <label>
-        Логин
+        Логин или электронная почта
         <input
           autoComplete="username"
-          placeholder="От 3 до 20 символов"
+          placeholder="Ник или name@example.com"
           required
           minLength={3}
-          maxLength={20}
+          maxLength={254}
           value={login}
           autoCapitalize="none"
           onChange={(e) => typing(e.target.value)}
@@ -1254,11 +1435,19 @@ function SignIn({ show, fail, sync }) {
           onChange={(e) => secret(e.target.value)}
         />
       </label>
-      {create && (
+      {notice && <small role="status">{notice}</small>}
+      {create && login.includes("@") ? (
         <small>
-          Логин станет первым ником. Сохрани пароль в браузере — восстановление
-          по почте пока недоступно.
+          Подтверди почту по ссылке из письма. Игровой ник можно изменить в
+          профиле.
         </small>
+      ) : (
+        create && (
+          <small>
+            Логин станет первым ником. Сохрани пароль в браузере —
+            восстановление по почте пока недоступно.
+          </small>
+        )
       )}
       <button type="submit" className="primary" disabled={pending}>
         {pending ? "Секунду…" : create ? "Создать аккаунт" : "Войти"}

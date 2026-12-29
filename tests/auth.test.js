@@ -96,3 +96,19 @@ test("Google sessions use verified Netlify provider and stable subject only", as
   );
   assert.ok(!JSON.stringify(first).includes("test@example.org"));
 });
+test("email needs confirmed identity and preserves profile", async (t) => {
+  const id = crypto.randomUUID(),
+    access = crypto.randomUUID();
+  let confirmed_at = null;
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ id, confirmed_at, app_metadata: { provider: "email" } }),
+  );
+  assert.equal((await call({ op: "email", access })).code, 400);
+  confirmed_at = new Date().toISOString();
+  const first = await call({ op: "email", access });
+  assert.equal(first.code, 200);
+  assert.equal(
+    first.body.me.id,
+    (await call({ op: "email", access })).body.me.id,
+  );
+});

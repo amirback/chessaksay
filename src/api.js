@@ -645,7 +645,7 @@ async function handle(db, auth, data, signal, identity) {
     if (game.result) me = { ...(await player(id)), alert: me.alert };
   }
   const contacts = await contactsFor();
-  me.google = auth.startsWith("google:");
+  me.google = auth.startsWith("google:") || auth.startsWith("email:");
   return { me, game, contacts, q };
 }
 export async function api(request, db, auth) {
@@ -668,7 +668,7 @@ export async function api(request, db, auth) {
     if (auth === undefined)
       auth = await authenticate(request, db, data, headers, session);
     delete data.initialName;
-    if (data.op === "google") data.op = "sync";
+    if (data.op === "google" || data.op === "email") data.op = "sync";
     if (data.op === "register" || data.op === "login") {
       data.initialName = data.login.trim().normalize("NFC");
       data.op = "sync";

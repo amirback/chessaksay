@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { Piece } from "./art";
 export default function Board({
   board,
+  queued = [],
   flip,
   enabled,
   onMove,
@@ -21,6 +22,14 @@ export default function Board({
     lift(null);
     start.current = null;
   }, [fen, flip, enabled]);
+  useEffect(() => {
+    if (!promo) return;
+    const cancel = (e) => {
+      if (e.key === "Escape") promote(null);
+    };
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, [!!promo]);
   const files = flip ? "hgfedcba" : "abcdefgh",
     ranks = flip ? "12345678" : "87654321";
   const legal = selected
@@ -32,7 +41,7 @@ export default function Board({
     const valid = board
       .moves({ square: from, verbose: true })
       .find((m) => m.to === to);
-    if (!valid) return false;
+    if (!valid || valid.captured === "k") return false;
     if (valid.promotion) promote({ from, to });
     else onMove({ from, to });
     set(null);
@@ -96,6 +105,7 @@ export default function Board({
           return (
             <button
               key={s}
+              disabled={!!promo}
               aria-label={s}
               className={[
                 "square",
@@ -106,6 +116,7 @@ export default function Board({
                     ? "recent"
                     : "",
                 alert ? "check" : "",
+                queued.some((m) => m.from === s || m.to === s) ? "planned" : "",
               ].join(" ")}
               onPointerDown={(e) => down(e, s)}
               onPointerUp={(e) => released(e, s)}
@@ -113,6 +124,11 @@ export default function Board({
                 if (!e.detail) press(s);
               }}
             >
+              {queued.some((m) => m.to === s) && (
+                <span className="queueNumber">
+                  {queued.findIndex((m) => m.to === s) + 1}
+                </span>
+              )}
               {j === 0 && <span className="rank">{r}</span>}
               {i === 7 && <span className="file">{f}</span>}
               {p && s !== drag?.s && <Piece p={p} />}
@@ -133,6 +149,9 @@ export default function Board({
           {["q", "r", "b", "n"].map((type) => (
             <button
               key={type}
+              aria-label={
+                { q: "Ферзь", r: "Ладья", b: "Слон", n: "Конь" }[type]
+              }
               onClick={() => onMove({ ...promo, promotion: type })}
             >
               <Piece p={{ type, color: board.turn() }} />

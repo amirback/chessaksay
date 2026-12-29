@@ -527,3 +527,63 @@ input {
     animation: none;
   }
 }
+.board .promotion {
+  z-index: 4;
+  gap: 1.5%;
+  background: #1119;
+}
+.board .promotion button {
+  position: relative;
+  flex: 0 0 19%;
+  height: auto;
+  aspect-ratio: 1;
+  max-width: 96px;
+  overflow: hidden;
+  border-radius: 11%;
+  box-shadow: 0 3px 9px #0007;
+}
+.board .promotion button svg.piece {
+  position: static;
+  width: 90%;
+  height: auto;
+  aspect-ratio: 1;
+}
+.board .planned:before {
+  background: #db6949a1;
+}
+.queueNumber {
+  position: absolute;
+  right: 2%;
+  top: 2%;
+  background: #81290c;
+  color: white;
+  border-radius: 50%;
+  font: 900 max(11px, 2.3cqw) Nunito;
+  min-width: 1.4em;
+  z-index: 1;
+}
+.clearPlan {
+  position: absolute;
+  top: 100%;
+  margin-top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: #783713;
+  white-space: nowrap;
+  z-index: 2;
+}
+.arena:has(.clearPlan) {
+  margin-bottom: 44px;
+}
+.trackPick {
+  display: grid;
+  gap: 7px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.trackPick input {
+  max-width: 100%;
+  font-size: 14px;
+}

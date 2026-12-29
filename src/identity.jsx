@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import {
   getSettings,
+  login,
+  signup,
   handleAuthCallback,
   oauthLogin,
   logout,
@@ -10,7 +12,9 @@ const production = location.hostname === "horstchess.netlify.app";
 const intent = "hcGoogleStart";
 const callback =
   production &&
-  /(^#|&)(access_token|error|error_description)=/.test(location.hash);
+  /(^#|&)(access_token|confirmation_token|error|error_description)=/.test(
+    location.hash,
+  );
 
 export function GoogleButton({ fail, pending }) {
   const [enabled, setEnabled] = useState(false);
@@ -66,25 +70,52 @@ export function GoogleButton({ fail, pending }) {
   );
 }
 
+async function exchange(request, provider) {
+  const access = decodeURIComponent(
+    document.cookie.match(/(?:^|;\s*)nf_jwt=([^;]+)/)?.[1] || "",
+  );
+  if (!access) throw Error("Разреши cookie и повтори вход");
+  try {
+    return await request(provider, { access });
+  } finally {
+    logout().catch(() => {});
+  }
+}
+export async function emailAuth(request, create, email, password) {
+  if (!production)
+    throw Error("Вход по почте доступен на horstchess.netlify.app");
+  let user;
+  try {
+    if (!(await getSettings()).providers.email) throw Error();
+    user = await (create ? signup : login)(email.trim(), password);
+  } catch {
+    throw Error(
+      create
+        ? "Не удалось зарегистрировать адрес. Если уже есть аккаунт, нажми «Вход»."
+        : "Проверь почту, пароль и подтверждение адреса.",
+    );
+  }
+  if (create && !user.confirmedAt) return null;
+  return exchange(request, "email");
+}
 export async function finishGoogle(request) {
   if (!callback) return null;
   const started = Number(sessionStorage.getItem(intent));
   sessionStorage.removeItem(intent);
   try {
+    if (new URLSearchParams(location.hash.slice(1)).has("confirmation_token")) {
+      const confirmed = await handleAuthCallback();
+      if (confirmed?.type !== "confirmation") throw Error("Подтверди почту");
+      return exchange(request, "email");
+    }
     if (!started || Date.now() - started > 900000)
       throw Error("Начни вход через Google заново");
     const result = await handleAuthCallback();
     if (result?.type !== "oauth" || !result.user)
       throw Error("Вход через Google отменён");
-    const access = decodeURIComponent(
-      document.cookie.match(/(?:^|;\s*)nf_jwt=([^;]+)/)?.[1] || "",
-    );
-    if (!access) throw Error("Разреши cookie и повтори вход");
-    return await request("google", { access });
+    return await exchange(request, "google");
   } finally {
     history.replaceState(null, "", location.pathname + location.search);
-    // Game sessions are independent. Avoid retaining Identity tokens for game requests.
-    logout().catch(() => {});
   }
 }
 export { callback };

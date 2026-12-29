@@ -288,3 +288,48 @@ test("live message and invitation banners without refreshing", async () => {
     b.w.close();
   }
 });
+test("queue multiple premoves, execute on opponent move, agree draw", async () => {
+  const a = await open("queue1"),
+    b = await open("queue2");
+  try {
+    for (const p of [a, b]) {
+      await p.press('[aria-label="Настройки"]');
+      await p.byText("Предварительные ходы");
+      await p.press(".dialog header button");
+      await p.press(".battle");
+      await p.press(".launch .primary");
+    }
+    const refresh = async (p) => {
+      p.d.dispatchEvent(new p.w.Event("visibilitychange"));
+      await wait(150);
+    };
+    await refresh(a);
+    await refresh(b);
+    const [w, k] = a
+      .find(".running")
+      .closest(".player")
+      .querySelector(".portrait i")
+      ? [a, b]
+      : [b, a];
+    for (const sq of ["e7", "e5", "g8", "f6", "b8", "c6", "d7", "d6"])
+      await k.press("[aria-label=" + sq + "]");
+    assert.equal(k.d.querySelectorAll(".queueNumber").length, 4);
+    await w.press("[aria-label=e2]");
+    await w.press("[aria-label=e4]");
+    await refresh(k);
+    await refresh(w);
+    assert.match(w.find(".moves").textContent, /e5/);
+    await k.press(".clearPlan");
+    await w.byText("Предложить ничью");
+    await refresh(k);
+    await k.byText("Принять ничью");
+    await refresh(w);
+    for (const p of [w, k]) {
+      assert.equal(p.find(".lossHeading").textContent, "Ничья");
+      assert.ok(p.find(".lossLine"));
+    }
+  } finally {
+    a.w.close();
+    b.w.close();
+  }
+});
