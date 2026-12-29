@@ -1,11 +1,11 @@
-const cacheName = "horst-sky-v4";
+const cacheName = "horst-court-v5";
 const files = [
   "/",
   "/app.js",
   "/style.css",
-  "/champion.webp",
-  "/kingdom.webp",
-  "/towers.webp",
+  "/steel.webp",
+  "/court.webp",
+  "/yard.webp",
   "/icon-192.png",
   "/icon-512.png",
   "/manifest.webmanifest",

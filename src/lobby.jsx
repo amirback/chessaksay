@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Swords, Bot, Users, Trophy } from "lucide-react";
+import React from "react";
+import { Swords, Bot, Users } from "lucide-react";
 
 export function Sky() {
   return (
@@ -23,37 +23,10 @@ export function Sky() {
   );
 }
 export function Lobby({ start }) {
-  const [boop, set] = useState(0);
   return (
     <main className="lobby">
       <div className="stage">
-        <h1 className="league">
-          <Trophy />
-          Аксайская лига
-        </h1>
-        <div className="champion">
-          <button
-            type="button"
-            onClick={() => set((x) => x + 1)}
-            aria-label="Подбросить коня"
-            className="bounce"
-          >
-            <img
-              key={boop}
-              className={boop ? "hop" : ""}
-              draggable="false"
-              src="/champion.webp"
-              alt="Шахматный конь в короне"
-            />
-          </button>
-          <div className="sticker" key={boop} aria-live="polite">
-            {
-              ["No more LARP", "Твой ход!", "Шах и мат!", "Аксай, го!"][
-                boop % 4
-              ]
-            }
-          </div>
-        </div>
+        <h1 className="league">Аксайская лига</h1>
       </div>
       <div className="lobbyChoices">
         <button className="battle" onClick={() => start(0)}>

@@ -1,6 +1,7 @@
 import React from "react";
+import { ChessKnight } from "lucide-react";
 export function Logo() {
-  return <img className="emblem" src="/champion.webp" alt="" />;
+  return <ChessKnight className="emblem" aria-hidden="true" />;
 }
 export function Avatar({ n = 0 }) {
   return (

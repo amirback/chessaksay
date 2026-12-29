@@ -26,9 +26,9 @@ body {
   font:
     700 16px Nunito,
     sans-serif;
-  background: #101943;
+  background: #211f1c;
   color: white;
-  --light: #b8cbff;
+  --light: #e2dbd4;
   --lime: #ffda50;
 }
 .app {
@@ -57,10 +57,10 @@ body {
 .sky {
   z-index: -1;
   overflow: hidden;
-  background: linear-gradient(#292797, #55b5ff, #7d58da);
+  background: linear-gradient(#4c4742, #bbaa98, #ae9983);
 }
 .cloudscape {
-  background: url("/kingdom.webp") center/100% 100% no-repeat;
+  background: url("/court.webp") center/100% 100% no-repeat;
   animation: drift 15s ease-in-out infinite alternate;
 }
 .currentSky {
@@ -98,15 +98,15 @@ body {
   position: absolute;
   inset: 0;
   background: linear-gradient(
-    #11104966,
+    #23211f66,
     transparent 26%,
     transparent 63%,
-    #27207144 81%,
-    #201258a6
+    #3a363244 81%,
+    #2a2724a6
   );
 }
 .setupView .sky:after {
-  background: #15195470;
+  background: #2a272470;
   backdrop-filter: blur(4px);
 }
 @keyframes drift {
@@ -138,7 +138,7 @@ body {
 }
 @media (max-aspect-ratio: 1/1) {
   .cloudscape {
-    background-image: url("/towers.webp");
+    background-image: url("/yard.webp");
   }
 }
 @media (min-aspect-ratio: 23/10) {
@@ -148,11 +148,11 @@ body {
   }
 }
 aside {
-  background: linear-gradient(175deg, #1d3279f5, #11205aee);
+  background: linear-gradient(175deg, #3c3834f5, #2a2825ee);
   box-shadow:
-    0 3px 0 #0a1446a1,
-    0 6px 18px #0a144638,
-    inset 0 -2px #6584e34d;
+    0 3px 0 #201e1ba1,
+    0 6px 18px #201e1b38,
+    inset 0 -2px #b7a4904d;
   border: 0;
   padding-inline: max(
       calc((100% - var(--width)) / 2),
@@ -166,7 +166,7 @@ aside {
   font: 400 clamp(21px, 2vw, 31px)/1 Russo;
   letter-spacing: -0.055em;
   gap: 8px;
-  text-shadow: 0 3px 0 #0d164a;
+  text-shadow: 0 3px 0 #22201e;
 }
 .brand strong,
 .splash strong {
@@ -179,7 +179,7 @@ aside {
 .emblem {
   border-radius: 0;
   object-fit: cover;
-  filter: drop-shadow(0 3px 1px #090e4188);
+  filter: drop-shadow(0 3px 1px #1d1b1988);
 }
 .brand span,
 .splash span {
@@ -189,11 +189,11 @@ nav {
   gap: clamp(12px, 1.5vw, 30px);
 }
 nav button {
-  color: #d0dfff;
+  color: #ece7e2;
   font-weight: 900;
   gap: 7px;
   font-size: 16px;
-  text-shadow: 0 2px #0b1749;
+  text-shadow: 0 2px #211f1d;
 }
 nav button.current {
   color: #ffda4b;
@@ -211,18 +211,18 @@ nav button svg {
 .foot button,
 .modeTitle button,
 .dialog header button {
-  background: linear-gradient(#435fba, #284398);
-  border: 2px solid #0d194f;
+  background: linear-gradient(#655f58, #4d4842);
+  border: 2px solid #242220;
   box-shadow:
     inset 0 2px #ffffff38,
-    0 2px #091441;
+    0 2px #1d1b19;
   border-radius: 13px;
   color: #fff;
 }
 .foot button:hover,
 .modeTitle button:hover,
 .dialog header button:hover {
-  background: #506fd1;
+  background: #a79179;
 }
 .foot button.live {
   color: #ffde50;
@@ -230,13 +230,13 @@ nav button svg {
 .foot .account {
   border-radius: 12px;
   font-weight: 900;
-  background: linear-gradient(#448cff, #2957cc);
+  background: linear-gradient(#b5a28d, #625c55);
 }
 .foot .account:has(.avatar) {
   padding: 0 4px 0 8px;
 }
 .account small {
-  color: #b8cafc;
+  color: #e1dad2;
 }
 nav em {
   background: #ff4766;
@@ -244,14 +244,14 @@ nav em {
   position: absolute;
   right: -11px;
   top: 12%;
-  border: 2px solid #142150;
+  border: 2px solid #282522;
   line-height: 16px;
   min-width: 20px;
   padding: 0 4px;
   text-shadow: none;
 }
 .splash {
-  background: radial-gradient(#326fdf, #101857);
+  background: radial-gradient(#a1896f, #292623);
   font-size: clamp(32px, 6vw, 60px);
 }
 .splash .emblem {
@@ -284,14 +284,14 @@ nav em {
   letter-spacing: 0.055em;
   font: 400 clamp(16px, 2.45vh, 28px)/1.12 Russo;
   color: white;
-  text-shadow: 0 2px 0 #11144c;
+  text-shadow: 0 2px 0 #252220;
   margin: 0;
-  background: linear-gradient(#6654d8 0%, #4e40bd 48%, #3930a1 51%, #342a86);
+  background: linear-gradient(#ac967f 0%, #655f58 48%, #534e48 51%, #46423d);
   box-shadow:
-    inset 0 2px #c7b2ff80,
-    0 3px #16104e,
-    0 7px 14px #17247550;
-  border: 2px solid #181256;
+    inset 0 2px #e0d8d080,
+    0 3px #252320,
+    0 7px 14px #38343050;
+  border: 2px solid #292724;
   padding: 0.44em 1.1em;
   border-radius: 9px;
 }
@@ -303,7 +303,7 @@ nav em {
   height: 88%;
   top: 25%;
   z-index: -1;
-  background: linear-gradient(#5643bd, #352681);
+  background: linear-gradient(#666059, #433e3a);
   clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 28% 50%);
 }
 .league:before {
@@ -319,7 +319,7 @@ nav em {
   stroke-width: 2.3;
   width: 1.25em;
   height: 1.25em;
-  filter: drop-shadow(0 2px #191141);
+  filter: drop-shadow(0 2px #201e1c);
 }
 .champion {
   position: relative;
@@ -337,7 +337,7 @@ nav em {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  filter: drop-shadow(0 11px 10px #280c843e);
+  filter: drop-shadow(0 11px 10px #3936323e);
   -webkit-user-select: none;
   user-select: none;
 }
@@ -351,14 +351,14 @@ nav em {
   font: 400 clamp(14px, 2.6vh, 28px)/1 Russo;
   white-space: nowrap;
   background: white;
-  color: #17226c;
+  color: #34312d;
   border-radius: 16px;
   padding: 0.62em 0.75em;
   text-transform: uppercase;
   box-shadow:
-    0 0 0 3px #141758,
-    0 6px 0 #15135b,
-    0 12px 14px #1e24784d;
+    0 0 0 3px #2b2825,
+    0 6px 0 #2c2926,
+    0 12px 14px #3c38344d;
   transform: rotate(9deg);
   animation: banter 5s ease-in-out infinite;
   pointer-events: none;
@@ -432,9 +432,9 @@ nav em {
     inset 0 -4px #ef820c,
     inset 0 0 0 2px #ffd643,
     0 4px #a8460e,
-    0 6px #221444,
-    0 12px 18px #1c144b4f;
-  border: 3px solid #301b47;
+    0 6px #23211e,
+    0 12px 18px #2623214f;
+  border: 3px solid #272422;
   border-radius: 18px;
   min-height: clamp(64px, 9.1vh, 96px);
   color: white;
@@ -464,7 +464,7 @@ nav em {
   height: 1.24em;
   width: 1.24em;
   stroke-width: 2.6;
-  filter: drop-shadow(0 2px 0 #24134788);
+  filter: drop-shadow(0 2px 0 #24211f88);
 }
 .battle {
   grid-column: 1/-1;
@@ -505,26 +505,26 @@ nav em {
   font-size: clamp(17px, 2.4vh, 25px);
   min-height: clamp(48px, 6.5vh, 70px);
   border-radius: 15px;
-  border-color: #151755;
-  background: linear-gradient(#5edcff, #209cff 49%, #0d83f4 51%, #1373ed);
+  border-color: #2a2724;
+  background: linear-gradient(#bfaf9d, #a69078 49%, #676059 51%, #666059);
   box-shadow:
     inset 0 3px #ffffff70,
-    inset 0 -4px #1638b76e,
-    0 3px #172b98,
-    0 5px #16174a,
-    0 9px 15px #1c144b45;
-  text-shadow: 0 2px #12236c;
-  -webkit-text-stroke: 0.12em #12236c;
+    inset 0 -4px #524d476e,
+    0 3px #46413d,
+    0 5px #262421,
+    0 9px 15px #26232145;
+  text-shadow: 0 2px #322f2b;
+  -webkit-text-stroke: 0.12em #322f2b;
   gap: 0.45em;
 }
 .lobbyChoices .solo {
-  background: linear-gradient(#b982ff, #9660fb 49%, #8246f0 51%, #7738d0);
+  background: linear-gradient(#cdc1b3, #beae9c 49%, #b09b86 51%, #69635c);
   box-shadow:
     inset 0 3px #ffffff70,
-    inset 0 -4px #4b1d976e,
-    0 3px #411c85,
-    0 5px #16174a,
-    0 9px 15px #1c144b45;
+    inset 0 -4px #48433e6e,
+    0 3px #403c38,
+    0 5px #262421,
+    0 9px 15px #26232145;
 }
 .tagline {
   grid-column: 1/-1;
@@ -535,8 +535,8 @@ nav em {
   text-align: center;
   text-wrap: balance;
   text-shadow:
-    0 2px 4px #1b114f,
-    0 0 12px #110b46;
+    0 2px 4px #262421,
+    0 0 12px #201e1c;
   padding: 3px 0 0;
 }
 .configure,
@@ -548,12 +548,12 @@ nav em {
 .selection,
 .dialog,
 .panel {
-  background: linear-gradient(168deg, #263e89, #162554 78%);
-  border: 3px solid #10194e;
+  background: linear-gradient(168deg, #46413d, #2a2724 78%);
+  border: 3px solid #252320;
   box-shadow:
-    inset 0 2px #6c8fde88,
-    0 5px #10164d,
-    0 20px 64px #12104566;
+    inset 0 2px #b7a59288,
+    0 5px #252220,
+    0 20px 64px #221f1d66;
   border-radius: 23px;
   animation: enter 0.32s both;
 }
@@ -579,7 +579,7 @@ nav em {
 .dialog h2 {
   font: 400 clamp(22px, 3.8vh, 34px)/1.15 Russo;
   letter-spacing: 0;
-  text-shadow: 0 3px #101d4d;
+  text-shadow: 0 3px #252220;
 }
 .selection h1 {
   text-align: center;
@@ -597,15 +597,15 @@ nav em {
 .controls button {
   border-radius: 11px;
   font-weight: 900;
-  color: #e1edff;
+  color: #f3f0ec;
 }
 .timeLine button,
 .times button,
 .secondary,
 .controls button {
-  background: #304887;
+  background: #49443f;
   box-shadow:
-    0 2px #111c49,
+    0 2px #24211f,
     inset 0 1px #ffffff22;
 }
 .timeLine button:hover,
@@ -613,7 +613,7 @@ nav em {
 .secondary:hover,
 .controls button:hover,
 .type:hover {
-  background: #4864b5;
+  background: #655f58;
 }
 .timeLine .picked,
 .timeLine .picked:hover,
@@ -624,7 +624,7 @@ nav em {
 }
 .type.selectedType,
 .tabs button.chosen {
-  background: linear-gradient(#4185fb, #2d53c6);
+  background: linear-gradient(#b29e89, #615b54);
   box-shadow: inset 0 2px #ffffff22;
 }
 .timeLine h3 {
@@ -638,7 +638,7 @@ nav em {
   color: #ff9654;
 }
 .timeLine:nth-child(3) h3 svg {
-  color: #65daff;
+  color: #c2b2a1;
 }
 .gameRating button {
   min-height: 42px;
@@ -657,7 +657,7 @@ nav em {
 }
 .switch.on:after {
   transform: translateX(19px);
-  background: #1c275a;
+  background: #2f2c29;
 }
 .primary,
 .mini {
@@ -669,7 +669,7 @@ nav em {
   box-shadow:
     inset 0 2px #fff4a3,
     inset 0 -3px #f28b13,
-    0 3px #301b47;
+    0 3px #272422;
   text-shadow: none;
   color: #42270a;
   -webkit-text-stroke: 0;
@@ -700,13 +700,13 @@ nav em {
     max(10px, env(safe-area-inset-left))
     calc(18px + env(safe-area-inset-bottom))
     max(10px, env(safe-area-inset-right));
-  background: #0a12458a;
+  background: #1f1d1b8a;
 }
 .dialog small,
 small,
 p,
 details summary {
-  color: #c5d4f4;
+  color: #e3dcd5;
 }
 .dialog .person .grow small {
   max-width: 100%;
@@ -752,12 +752,12 @@ details summary {
   padding: 10px;
   gap: 8px;
   pointer-events: auto;
-  background: linear-gradient(#2f53ab, #1a2d70);
-  border: 2px solid #6aabff;
+  background: linear-gradient(#57524c, #373330);
+  border: 2px solid #c4b5a4;
   border-radius: 20px;
   box-shadow:
-    0 5px 0 #0d1a50,
-    0 12px 28px #0a123e88;
+    0 5px 0 #252220,
+    0 12px 28px #1c1b1988;
   animation: notify 0.32s cubic-bezier(0.1, 0.85, 0.45, 1.2);
 }
 .notice.challenge {
@@ -775,7 +775,7 @@ details summary {
   min-width: 0;
   flex: 1;
   font-size: 14px;
-  color: #d6e9ff;
+  color: #eeeae6;
 }
 .preview b,
 .preview span {
@@ -808,24 +808,24 @@ details summary {
   }
 }
 .matchView {
-  background: radial-gradient(ellipse at 35% 28%, #253873, #0b1436 90%);
+  background: radial-gradient(ellipse at 35% 28%, #3c3935, #1a1816 90%);
 }
 .playing {
   background: transparent;
 }
 .hero {
-  background: linear-gradient(115deg, #304b98, #343993);
+  background: linear-gradient(115deg, #504b45, #4f4a45);
 }
 .hero .emblem {
   width: 75px;
 }
 .timer:not(.running, .danger) {
-  background: #1f3270;
+  background: #393531;
   color: white;
 }
 .moves,
 .log {
-  scrollbar-color: #455eb1 #101b42;
+  scrollbar-color: #625c55 #201e1c;
   scrollbar-width: thin;
 }
 .chats .log {
@@ -841,7 +841,7 @@ details summary {
   width: fit-content;
 }
 .chats .bubble small {
-  color: #d2e0ff;
+  color: #ede8e3;
 }
 @media (max-width: 1200px) {
   nav {
@@ -866,9 +866,9 @@ details summary {
     --dock: 67px;
   }
   nav {
-    background: linear-gradient(#243b85, #0f1b50);
-    border-top: 2px solid #4d67ab;
-    box-shadow: 0 -4px 11px #1015454a;
+    background: linear-gradient(#433f3a, #262321);
+    border-top: 2px solid #635d56;
+    box-shadow: 0 -4px 11px #221f1d4a;
     padding: 7px 4px calc(9px + env(safe-area-inset-bottom));
   }
   nav button {
@@ -885,7 +885,7 @@ details summary {
     position: absolute;
     inset: -3px 6%;
     border-radius: 12px;
-    background: #508add40;
+    background: #ac978040;
     z-index: -1;
   }
   nav em {
@@ -957,8 +957,8 @@ details summary {
     font-size: clamp(11px, 3vw, 17px);
     border-radius: 10px;
     box-shadow:
-      0 0 0 2px #15145b,
-      0 4px #15145b;
+      0 0 0 2px #2c2926,
+      0 4px #2c2926;
   }
   .sticker:after {
     width: 15px;

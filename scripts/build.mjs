@@ -19,7 +19,7 @@ const binary = (name, mime) => {
 const html = readFileSync("src/index.html", "utf8");
 const js = await bundle("src/client.jsx"),
   css = await bundle("src/theme.css", {
-    external: ["/kingdom.webp", "/towers.webp"],
+    external: ["/court.webp", "/yard.webp", "/steel.webp"],
   });
 mkdirSync("dist/server", { recursive: true });
 mkdirSync("dist/.openai", { recursive: true });
@@ -32,9 +32,9 @@ const worker = await bundle("src/worker.js", {
       "const assets=" +
       JSON.stringify({
         "/": [html, "text/html"],
-        "/kingdom.webp": binary("kingdom.webp", "image/webp"),
-        "/champion.webp": binary("champion.webp", "image/webp"),
-        "/towers.webp": binary("towers.webp", "image/webp"),
+        "/court.webp": binary("court.webp", "image/webp"),
+        "/steel.webp": binary("steel.webp", "image/webp"),
+        "/yard.webp": binary("yard.webp", "image/webp"),
         "/groove.mp3": binary("groove.mp3", "audio/mpeg"),
         "/icon-192.png": binary("icon-192.png", "image/png"),
         "/icon-512.png": binary("icon-512.png", "image/png"),
@@ -57,9 +57,9 @@ writeFileSync("dist/web/index.html", html);
 writeFileSync("dist/web/app.js", js);
 writeFileSync("dist/web/style.css", css);
 for (const name of [
-  "kingdom.webp",
-  "towers.webp",
-  "champion.webp",
+  "court.webp",
+  "yard.webp",
+  "steel.webp",
   "groove.mp3",
   "icon-192.png",
   "icon-512.png",

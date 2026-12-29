@@ -174,7 +174,7 @@ main {
   width: 13px;
   height: 13px;
   background: #96e65c;
-  border: 2px solid #101a42;
+  border: 2px solid #201e1c;
   border-radius: 50%;
 }
 .avatar,
@@ -184,7 +184,7 @@ main {
   flex-shrink: 0;
   width: 42px;
   height: 42px;
-  background: #364984;
+  background: #4a4540;
   border-radius: 12px;
   color: #aaaeb7;
   font-size: 27px;
@@ -250,8 +250,8 @@ main {
   --green: #b58260;
 }
 .ocean {
-  --white: #deebf1;
-  --green: #7799b0;
+  --white: #ece7e2;
+  --green: #aa947c;
 }
 .square {
   position: relative;
@@ -292,7 +292,7 @@ main {
   height: 93%;
   position: absolute;
   pointer-events: none;
-  filter: drop-shadow(0 2px 0 #0e141826);
+  filter: drop-shadow(0 2px 0 #0f0e0d26);
 }
 .square:before {
   content: "";
@@ -356,7 +356,7 @@ main {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  background: #182655;
+  background: #2b2926;
   border-radius: 19px;
   overflow: hidden;
   border: 1px solid #ffffff0a;
@@ -403,7 +403,7 @@ h3 {
   height: 9%;
   min-height: 42px;
   border-radius: 11px;
-  background: #101b42;
+  background: #201e1c;
   padding: 5px;
   gap: 4px;
 }
@@ -417,7 +417,7 @@ h3 {
   font-weight: 750;
 }
 .tabs button.chosen {
-  background: #395abb;
+  background: #615b55;
   color: white;
   box-shadow: 0 2px 4px #0003;
 }
@@ -450,7 +450,7 @@ h3 {
   fill: #ff8858;
 }
 .speed2 svg {
-  color: #85c8ff;
+  color: #cec2b5;
 }
 .times {
   height: 59%;
@@ -569,7 +569,7 @@ h3 {
   color: #171a15;
 }
 .secondary {
-  background: #344b90;
+  background: #4e4944;
   font-size: 16px;
 }
 .actions .secondary {
@@ -606,7 +606,7 @@ h3 {
 .moves,
 .log {
   border-radius: 10px;
-  background: #101b42;
+  background: #201e1c;
   flex: 1;
   overflow: auto;
   padding: 12px;
@@ -631,12 +631,12 @@ h3 {
   align-items: center;
   justify-content: center;
   z-index: 5;
-  background: #07090bb0;
+  background: #070606b0;
   backdrop-filter: blur(5px);
   padding: 15px;
 }
 .dialog {
-  background: #1b2960;
+  background: #312e2a;
   display: flex;
   flex-direction: column;
   gap: 19px;
@@ -705,7 +705,7 @@ p {
   color: #ffcd49;
 }
 .p1 {
-  color: #bcbfd2;
+  color: #d2c7bb;
 }
 .p2 {
   color: #e48e5e;
@@ -733,7 +733,7 @@ input {
   border-radius: 11px;
   min-width: 0;
   padding: 12px 14px;
-  background: #101b42;
+  background: #201e1c;
   outline: none;
   border: 1px solid #ffffff12;
   width: 100%;
@@ -769,7 +769,7 @@ label input {
 }
 .call,
 .invite {
-  background: #314383;
+  background: #48433e;
   border-radius: 12px;
   padding: 15px;
 }
@@ -795,7 +795,7 @@ label input {
 .bubble {
   align-self: flex-start;
   border-radius: 15px 15px 15px 4px;
-  background: #26376e;
+  background: #3b3733;
   padding: 10px 13px;
   max-width: 85%;
   white-space: pre-wrap;
@@ -846,7 +846,7 @@ em {
   max-width: 95vw;
 }
 .splash {
-  background: #17265c;
+  background: #2e2b28;
   flex-direction: column;
   font-size: 38px;
   animation: fade 1.1s forwards;
@@ -989,7 +989,7 @@ em {
 }
 .app {
   display: block;
-  background: #111c44;
+  background: #221f1d;
   --width: min(91vw, 1280px);
   --head: 80px;
 }
@@ -1000,7 +1000,7 @@ aside {
   width: 100%;
   padding: 0 calc((100% - var(--width)) / 2);
   height: var(--head);
-  background: #101a42;
+  background: #201e1c;
   border-bottom: 1px solid #ffffff0d;
   gap: 20px;
 }
@@ -1096,7 +1096,7 @@ nav button svg {
   padding: 18px 0 25px;
 }
 .playing {
-  background: #111c44;
+  background: #221f1d;
 }
 .seeking .panel {
   height: auto;
@@ -1232,7 +1232,7 @@ nav button svg {
     inset: auto 0 0;
     height: auto;
     z-index: 4;
-    background: #111d50fa;
+    background: #262421fa;
     backdrop-filter: blur(15px);
     justify-content: space-around;
     padding: 8px 3px calc(10px + env(safe-area-inset-bottom));
@@ -1322,7 +1322,7 @@ details input {
 .mateFlash,
 .praise {
   display: flex;
-  background: #393568;
+  background: #3e3b36;
   border: 1px solid #ffd15466;
   color: #fff3ca;
   align-items: center;
@@ -1393,7 +1393,7 @@ details input {
 }
 body {
   color: #ffffff;
-  --light: #b9c9eb;
+  --light: #dbd2c8;
 }
 .srText {
   position: absolute;
@@ -1469,7 +1469,7 @@ body {
 .gameTypes {
   padding: 5px;
   border-radius: 10px;
-  background: #0f1b47;
+  background: #22201d;
   border: 1px solid #ffffff10;
 }
 .type,
@@ -1483,7 +1483,7 @@ body {
   border: 1px solid transparent;
 }
 .type {
-  color: #bac9ed;
+  color: #dcd3ca;
   gap: 7px;
 }
 .type svg {
@@ -1496,7 +1496,7 @@ body {
 }
 .type.selectedType {
   color: #f4f5e9;
-  background: #3457be;
+  background: #615b54;
   border: 1px solid #ffffff0b;
 }
 .selectedType svg {
@@ -1510,7 +1510,7 @@ body {
   gap: 10px;
 }
 .timeLine button {
-  background: #334a8c;
+  background: #4c4742;
   font-variant-numeric: tabular-nums;
   color: #e7eee7;
 }
@@ -1522,7 +1522,7 @@ body {
 }
 .timeLine h3 {
   width: 95px;
-  color: #c9d8ff;
+  color: #e9e4de;
   gap: 9px;
   font-size: 15px;
 }
@@ -1572,7 +1572,7 @@ body {
   gap: 7px;
   padding: 19px var(--pad);
   border-bottom: 1px solid var(--hairline);
-  background: #273d87;
+  background: #45413c;
   min-height: 104px;
 }
 .hero h1 {
@@ -1580,7 +1580,7 @@ body {
 }
 .hero div {
   font: 600 14px Nunito;
-  color: #bdcffa;
+  color: #e2dbd4;
 }
 .hero .emblem {
   position: absolute;
@@ -1607,7 +1607,7 @@ body {
 .board {
   border-radius: 5px;
   box-shadow:
-    0 0 0 3px #384d8a,
+    0 0 0 3px #4d4843,
     0 7px 16px #0003;
 }
 .board .piece {
@@ -1626,7 +1626,7 @@ body {
   color: #ffb0a2;
 }
 .portrait i {
-  border-color: #111c44;
+  border-color: #221f1d;
 }
 .dialog {
   border-radius: 14px;
@@ -1636,7 +1636,7 @@ body {
   letter-spacing: -0.02em;
 }
 .log .out {
-  background: #3b59bd;
+  background: #635d56;
 }
 @media (max-width: 1120px) {
   .type {
