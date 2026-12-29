@@ -370,3 +370,68 @@ test("dedicated navigation and owner gate", async () => {
     a.w.close();
   }
 });
+
+test("drag a piece, lose the first move acknowledgement and reconnect without duplicating the move", async () => {
+  const a = await open("drag1"),
+    b = await open("drag2");
+  try {
+    for (const p of [a, b]) {
+      await p.press(".battle");
+      await p.press(".launch .primary");
+    }
+    await wait(400);
+    const [w, k] = a
+      .find(".running")
+      .closest(".player")
+      .querySelector(".portrait i")
+      ? [a, b]
+      : [b, a];
+    const fetch = w.w.fetch;
+    let tries = 0;
+    w.w.fetch = async (path, init) => {
+      const reply = await fetch(path, init);
+      if (JSON.parse(init.body).op === "move" && ++tries === 1)
+        throw new w.w.TypeError("Network lost");
+      return reply;
+    };
+    const from = w.find("[aria-label=e2]");
+    from.setPointerCapture = () => {};
+    w.find(".board").getBoundingClientRect = () => ({
+      top: 0,
+      left: 0,
+      width: 400,
+      height: 400,
+    });
+    function pointer(event, y) {
+      from.dispatchEvent(
+        new w.w.PointerEvent(event, {
+          pointerId: 1,
+          button: 0,
+          isPrimary: true,
+          bubbles: true,
+          clientX: 225,
+          clientY: y,
+        }),
+      );
+    }
+    pointer("pointerdown", 325);
+    pointer("pointermove", 285);
+    await wait(60);
+    assert.ok(w.find(".drag"));
+    pointer("pointermove", 233);
+    assert.match(w.find(".drag").style.transform, /233px/);
+    pointer("pointerup", 225);
+    await wait(160);
+    k.w.dispatchEvent(new k.w.Event("online"));
+    await wait(250);
+    assert.equal(tries, 2);
+    for (const p of [w, k]) {
+      assert.equal(p.d.querySelectorAll(".moves button").length, 1);
+      assert.equal(p.find(".moves button").textContent, "e4");
+      assert.equal(p.find(".drag"), null);
+    }
+  } finally {
+    a.w.close();
+    b.w.close();
+  }
+});

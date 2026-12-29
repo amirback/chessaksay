@@ -155,3 +155,96 @@ test("a waiting chat and game both wake up when data changes", async () => {
   await call(white, "move", { gid: game.id, ply: 0, from: "e2", to: "e4" });
   assert.deepEqual((await pulse).game.moves, ["e4"]);
 });
+
+test("a committed move returns its current revision and retries cannot move twice", async () => {
+  const user = (await call("fast1", "sync")).me.id;
+  await call("fast1", "queue", { mode: "3+0" });
+  const waiting = call("fast1", "sync", { wait: true });
+  const { game: g } = await call("fast2", "queue", { mode: "3+0" });
+  assert.equal((await waiting).game.id, g.id);
+  const [w, b] = g.w === user ? ["fast1", "fast2"] : ["fast2", "fast1"];
+  const payload = { gid: g.id, from: "e2", to: "e4", ply: 0 };
+  const { game: next } = await call(w, "move", payload);
+  assert.notEqual(next.rev, g.rev);
+  assert.equal(
+    (await call(w, "pulse", { gid: g.id, rev: next.rev })).unchanged,
+    true,
+  );
+  assert.equal((await call(w, "move", payload)).game.rev, next.rev);
+  const { game: other } = await call(b, "move", {
+    gid: g.id,
+    from: "e7",
+    to: "e5",
+    ply: 1,
+  });
+  assert.deepEqual((await call(w, "move", payload)).game.moves, ["e4", "e5"]);
+  const { game: offer } = await call(w, "draw", { gid: g.id });
+  assert.notEqual(offer.rev, other.rev);
+  assert.equal(
+    (await call(b, "pulse", { gid: g.id, rev: other.rev })).game.offer,
+    g.w,
+  );
+  await call(w, "resign", { gid: g.id });
+});
+test("chat bursts, duplicate sends, stale invitations, read badges and in-game alerts", async () => {
+  const a = (await call("teamA", "sync")).me.id,
+    b = (await call("teamB", "sync")).me.id;
+  await call("teamA", "friend", { other: b, action: "add" });
+  await call("teamB", "friend", { other: a, action: "accept" });
+  const offer = async () =>
+    (await call("teamA", "queue", { other: b, mode: "5+0" })).q.invitation;
+  const old = await offer(),
+    fresh = await offer();
+  await call("teamB", "reject", { other: a, invitation: old });
+  await call("teamB", "accept", { other: a, invitation: old }, 400);
+  const { game: g, me } = await call("teamB", "accept", {
+    other: a,
+    invitation: fresh,
+  });
+  const pulse = { gid: g.id, rev: g.rev, after: me.alert, wait: true };
+  const waiting = call("teamB", "pulse", pulse);
+  const sent = Array.from({ length: 5 }, (_, i) => ({
+    other: b,
+    body: "Ход " + i,
+    clientId: crypto.randomUUID(),
+  }));
+  for (const m of sent) await call("teamA", "send", m);
+  await call("teamA", "send", sent[2]);
+  assert.ok((await waiting).contacts[0].unread > 0);
+  const before = await call("teamB", "sync");
+  assert.equal(before.contacts[0].unread, 5);
+  const read = await call("teamB", "messages", { other: a });
+  assert.deepEqual(
+    read.messages.map((m) => m.body).reverse(),
+    sent.map((m) => m.body),
+  );
+  const after = await call("teamB", "pulse", {
+    ...pulse,
+    after: before.me.alert,
+  });
+  assert.equal(after.contacts[0].unread, 0);
+  await call("teamB", "resign", { gid: g.id });
+  await offer();
+  await call("teamB", "friend", { other: a, action: "block" });
+  assert.equal((await call("teamA", "sync")).q, undefined);
+  await call("teamA", "friend", { other: b, action: "block" });
+  await call("teamA", "friend", { other: b, action: "remove" });
+  await call("teamA", "send", sent[0], 400);
+});
+test("local clock expiration precedes increment and recognizes an opponent with only a king", async () => {
+  const { localMove } = await import("../src/game.js");
+  const fen = "7k/8/8/8/8/8/4P3/4K3 w - - 0 1";
+  const args = {
+    fen,
+    local: true,
+    turn: "w",
+    stamp: Date.now() - 1000,
+    mode: "3+2",
+    wt: 10,
+    moves: [],
+  };
+  const g = localMove(args, { from: "e2", to: "e4" });
+  assert.equal(g.result, "d");
+  assert.equal(g.wt, 0);
+  assert.equal(g.moves.length, 0);
+});

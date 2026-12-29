@@ -28,6 +28,7 @@ const Squares = React.memo(function Squares({
     [promo, promote] = useState(null),
     [drag, lift] = useState(null);
   const start = useRef(),
+    floating = useRef(),
     root = useRef();
   const fen = board.fen();
   React.useLayoutEffect(() => {
@@ -74,34 +75,52 @@ const Squares = React.memo(function Squares({
     set(selected !== s && board.get(s)?.color === board.turn() ? s : null);
   }
   function down(e, s) {
-    if (e.button !== 0 || !enabled || board.get(s)?.color !== board.turn())
+    if (
+      e.button !== 0 ||
+      e.isPrimary === false ||
+      !enabled ||
+      board.get(s)?.color !== board.turn()
+    )
       return;
     e.currentTarget.setPointerCapture(e.pointerId);
     start.current = { x: e.clientX, y: e.clientY, s, id: e.pointerId };
   }
   function moving(e) {
     const st = start.current;
-    if (
-      !st ||
-      st.id !== e.pointerId ||
-      Math.hypot(e.clientX - st.x, e.clientY - st.y) < 6
-    )
-      return;
-    const rect = root.current.getBoundingClientRect();
-    set(st.s);
-    lift({ s: st.s, x: e.clientX - rect.left, y: e.clientY - rect.top });
+    if (!st || st.id !== e.pointerId) return;
+    if (!st.dragging) {
+      if (Math.hypot(e.clientX - st.x, e.clientY - st.y) < 6) return;
+      st.dragging = true;
+      st.rect = root.current.getBoundingClientRect();
+      set(st.s);
+      lift(st.s);
+    }
+    // A pointer sample should move only the lifted piece, not render 64 cells.
+    st.transform =
+      "translate3d(" +
+      (e.clientX - st.rect.left) +
+      "px," +
+      (e.clientY - st.rect.top) +
+      "px,0) translate(-50%,-50%)";
+    if (floating.current) floating.current.style.transform = st.transform;
   }
+  React.useLayoutEffect(() => {
+    if (drag && floating.current && start.current?.transform)
+      floating.current.style.transform = start.current.transform;
+  }, [drag]);
   function released(e, s) {
+    if (e.button !== 0 || e.isPrimary === false) return;
+    const st = start.current;
+    if (st && st.id !== e.pointerId) return;
     start.current = null;
-    if (!drag) {
+    if (!st?.dragging) {
       press(s);
       return;
     }
     const r = root.current.getBoundingClientRect();
-    const to =
-      files[Math.floor(((e.clientX - r.left) * 8) / r.width)] +
-      ranks[Math.floor(((e.clientY - r.top) * 8) / r.height)];
-    if (enabled && to?.length === 2) tryMove(drag.s, to);
+    const file = files[Math.floor(((e.clientX - r.left) * 8) / r.width)];
+    const rank = ranks[Math.floor(((e.clientY - r.top) * 8) / r.height)];
+    if (enabled && file && rank) tryMove(st.s, file + rank);
     lift(null);
   }
   return (
@@ -143,7 +162,7 @@ const Squares = React.memo(function Squares({
             >
               {j === 0 && <span className="rank">{r}</span>}
               {i === 7 && <span className="file">{f}</span>}
-              {p && s !== drag?.s && <Piece p={p} />}
+              {p && s !== drag && <Piece p={p} />}
               {hints && legal.some((m) => m.to === s) && (
                 <i className={p ? "take" : "dot"} />
               )}
@@ -151,9 +170,9 @@ const Squares = React.memo(function Squares({
           );
         }),
       )}
-      {drag && board.get(drag.s) && (
-        <div className="drag" style={{ left: drag.x, top: drag.y }}>
-          <Piece p={board.get(drag.s)} />
+      {drag && board.get(drag) && (
+        <div className="drag" ref={floating} style={{ left: 0, top: 0 }}>
+          <Piece p={board.get(drag)} />
         </div>
       )}
       {promo && (

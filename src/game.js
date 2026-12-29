@@ -1,3 +1,4 @@
+import { timeoutResult, drawReason } from "./rules.js";
 import { Chess } from "chess.js";
 export const modes = [
   ["1+0", "1+1", "2+1"],
@@ -65,6 +66,14 @@ export function localMove(g, move) {
     c = board.turn(),
     t = c + "t",
     now = Date.now();
+  if (g.result) return g;
+  if (g.local && now - g.stamp >= g[t])
+    return {
+      ...g,
+      [t]: 0,
+      result: timeoutResult(g.fen, c),
+      reason: "Время вышло",
+    };
   let m;
   try {
     m = board.move(move);
@@ -89,9 +98,10 @@ export function localMove(g, move) {
     moves: [...g.moves, m.san],
     turn: board.turn(),
     [t]:
-      Math.max(0, g[t] - (now - g.stamp)) + 1000 * Number(g.mode.split("+")[1]),
+      Math.max(0, g[t] - Math.max(0, now - g.stamp)) +
+      1000 * Number(g.mode.split("+")[1]),
     stamp: now,
     result,
-    reason: result === "d" ? "Ничья" : result ? "Мат" : "",
+    reason: result === "d" ? drawReason(board) : result ? "Мат" : "",
   };
 }

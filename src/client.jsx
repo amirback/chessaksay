@@ -1,5 +1,7 @@
+import { watchVisible } from "./watch";
 import Admin from "./admin";
 import { library, trackURL } from "./music";
+import { timeoutResult } from "./rules";
 import { viewPosition } from "./game";
 const pages = ["friends", "chats", "history", "top", "admin"];
 const currentPage = () => pages.find((p) => location.hash === "#" + p) || "";
@@ -80,8 +82,12 @@ const title = {
   info: "Рейтинговая партия",
   result: "Партия завершена",
 };
-let offset = 0;
+// Estimate clock skew from the fastest sample, excluding server-side long polling.
+let offset = 0,
+  bestRTT = Infinity,
+  sampleTime = 0;
 async function request(op, body = {}, signal) {
+  const start = Date.now();
   const res = await fetch("/api", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -92,7 +98,16 @@ async function request(op, body = {}, signal) {
     throw Error("Сервер недоступен");
   const data = await res.json();
   if (!res.ok) throw Error(data.error);
-  offset = data.now - Date.now();
+  const end = Date.now();
+  const rtt = Math.max(
+    0,
+    end - start - Math.max(0, data.now - (data.received ?? data.now)),
+  );
+  if (rtt <= bestRTT || end - sampleTime > 30000 || end < sampleTime) {
+    offset = data.now + rtt / 2 - end;
+    bestRTT = rtt;
+    sampleTime = end;
+  }
   return data;
 }
 function setting(key, value) {
@@ -136,7 +151,20 @@ function Online({ p }) {
 const Pic = ({ p }) => (
   <span className="avatar">{p ? <Avatar n={p.avatar} /> : <UserRound />}</span>
 );
-function Player({ p, t, active, bot, open, own }) {
+function Player({ p, t, active, bot, open, own, stamp, real }) {
+  // A clock tick should not rebuild the board, move list, dialog or chat.
+  const [, redraw] = state(0);
+  const left = active
+    ? t - Math.max(0, Date.now() + (real ? offset : 0) - stamp)
+    : t;
+  useEffect(() => {
+    if (!active || left <= 0) return;
+    const timer = setTimeout(
+      () => redraw((n) => n + 1),
+      Math.ceil(left % 1000 || 1000) + 1,
+    );
+    return () => clearTimeout(timer);
+  }, [active, left]);
   return (
     <div className="player row">
       <button className="identity" onClick={open} disabled={!open}>
@@ -155,11 +183,11 @@ function Player({ p, t, active, bot, open, own }) {
       </button>
       <div
         className={
-          "timer " + (active ? "running " : "") + (t < 20000 ? "danger" : "")
+          "timer " + (active ? "running " : "") + (left < 20000 ? "danger" : "")
         }
       >
         <Clock3 />
-        {timeText(t)}
+        {timeText(left)}
       </div>
     </div>
   );
@@ -245,7 +273,6 @@ function App() {
   const [modal, modalSet] = state(""),
     [toast, say] = state(""),
     [busy, working] = state(false),
-    [now, tick] = state(Date.now()),
     [chat, talk] = state(null);
   const playMusic = () => {
     const a = audio.current;
@@ -285,9 +312,8 @@ function App() {
     timer = useRef(),
     lock = useRef(false),
     list = useRef();
-  const latest = useRef(null);
+  const foreground = useRef(0);
   const watching = useRef(null);
-  latest.current = game;
   const { me, contacts = [], q } = session,
     user = me || guest,
     real = game && !game.local && !game.review,
@@ -347,11 +373,20 @@ function App() {
       review(null);
       show("");
     }
-    if (g.result && !g.review) review(null);
+    if (g.result && !g.review) {
+      review(null);
+      modalSet((current) =>
+        ["confirm", "home"].includes(current) ? "" : current,
+      );
+    }
     configure(false);
     setGame(g);
   }
   async function sync(op = "sync", args = {}, signal) {
+    if (!signal) {
+      foreground.current++;
+      watching.current?.abort();
+    }
     const seq = ++sequence.current;
     try {
       const res = await request(
@@ -362,14 +397,21 @@ function App() {
         },
         signal,
       );
-      if (seq !== sequence.current) return;
+      if (seq !== sequence.current || signal?.aborted) return;
       setOffline(false);
       if (res.unchanged) return;
       if (op === "pulse") {
-        if (res.game) {
-          apply(res.game);
-          if (res.game.result) await sync();
-        }
+        if (res.contacts)
+          update((old) =>
+            old.me?.id === me?.id && old.me.alert < res.alert
+              ? {
+                  ...old,
+                  contacts: res.contacts,
+                  me: { ...old.me, alert: res.alert },
+                }
+              : old,
+          );
+        if (res.game) apply(res.game);
         return;
       }
       update((old) =>
@@ -394,6 +436,9 @@ function App() {
       if (seq !== sequence.current || signal?.aborted) return;
       if (op === "sync" || op === "pulse") setOffline(true);
       else fail(e);
+      return false;
+    } finally {
+      if (!signal) foreground.current--;
     }
   }
   async function run(op, args) {
@@ -417,13 +462,24 @@ function App() {
     sequence.current++;
     try {
       if (["move", "draw", "decline", "resign"].includes(op)) {
-        const { game: g } = await request(op, {
+        const payload = {
           gid: game.id,
           ply: game.moves.length,
           ...args,
-        });
-        apply(g);
-        if (g.result) sync();
+        };
+        let result;
+        try {
+          result = await request(op, payload, AbortSignal.timeout?.(4500));
+        } catch (e) {
+          // Only moves are replay-safe: the server checks game ID, actor and ply.
+          if (
+            op !== "move" ||
+            !(e instanceof TypeError || e.name === "TimeoutError")
+          )
+            throw e;
+          result = await request(op, payload, AbortSignal.timeout?.(4500));
+        }
+        apply(result.game);
       } else await sync(op, args);
     } catch (e) {
       if (op === "move") {
@@ -437,10 +493,10 @@ function App() {
     }
   }
   useEffect(() => {
-    const t = setTimeout(() => showSplash(false), 1020);
+    const t = setTimeout(() => showSplash(false), 570);
     return () => clearTimeout(t);
   }, []);
-  useInbox(me, request, update);
+  useInbox(real && active ? null : me, request, update);
   useEffect(() => {
     if (!callback) return;
     finishGoogle(request)
@@ -456,55 +512,70 @@ function App() {
       })
       .finally(() => loginPending(false));
   }, []);
+  const live = !!(real && active);
+  const social =
+    !live && !q && ["friends", "chats"].includes(modal) ? modal : "";
   useEffect(() => {
-    if (logging) return;
+    if (logging || busy) return;
     let done = false,
-      timeout;
-    let rounds = 0,
-      watch;
+      timeout,
+      watch,
+      failures = 0;
     async function poll() {
-      if (!lock.current && !document.hidden) {
-        if (real && active && latest.current?.rev && rounds % 5 !== 0) {
-          watch = new AbortController();
-          watching.current = watch;
-          const kill = setTimeout(() => watch.abort(), 8000);
-          try {
-            await sync(
-              "pulse",
-              { rev: latest.current.rev, wait: true },
-              watch.signal,
-            );
-          } finally {
-            clearTimeout(kill);
-          }
-        } else await sync();
-        rounds++;
+      if (done || document.hidden) return;
+      if (lock.current || foreground.current) {
+        timeout = setTimeout(poll, 50);
+        return;
       }
-      if (!done)
-        timeout = setTimeout(
-          poll,
-          real && active
-            ? 15
-            : q
-              ? 270
-              : modal === "friends" || modal === "chats"
-                ? 2600
-                : 12000,
-        );
+      const current = new AbortController();
+      watching.current = watch = current;
+      const kill = setTimeout(() => current.abort(), live || q ? 7500 : 11000);
+      const failed =
+        (await (live
+          ? sync(
+              "pulse",
+              { rev: game.rev, wait: true, after: me?.alert },
+              current.signal,
+            )
+          : sync("sync", q ? { wait: true } : {}, current.signal))) === false;
+      clearTimeout(kill);
+      if (done || watch !== current || document.hidden) return;
+      failures = failed || current.signal.aborted ? failures + 1 : 0;
+      const delay = failures
+        ? Math.min(4000, 200 * 2 ** Math.min(5, failures - 1))
+        : live || q
+          ? 0
+          : social
+            ? 6000
+            : 12000;
+      timeout = setTimeout(poll, delay);
     }
-    poll();
-    const focus = () => {
+    const resume = () => {
       watch?.abort();
-      if (!document.hidden && !lock.current) sync();
+      watch = null;
+      clearTimeout(timeout);
+      if (!document.hidden) poll();
     };
-    document.addEventListener("visibilitychange", focus);
+    poll();
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
     return () => {
       done = true;
       watch?.abort();
       clearTimeout(timeout);
-      document.removeEventListener("visibilitychange", focus);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
     };
-  }, [game?.id, !!active, !!q, modal, logging]);
+  }, [
+    game?.id,
+    game?.rev,
+    live,
+    !!q,
+    social,
+    logging,
+    busy,
+    live ? me?.alert : null,
+  ]);
   useEffect(() => {
     const key = (e) => {
       if (e.key === "Escape") {
@@ -516,60 +587,60 @@ function App() {
     return () => window.removeEventListener("keydown", key);
   }, [modal]);
   useEffect(() => {
-    if (!active) return;
-    const t = setInterval(() => tick(Date.now()), 200);
-    return () => clearInterval(t);
-  }, [!!active]);
-  useEffect(() => {
     if (game?.moves.length && sound) clickSound();
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [game?.moves.length]);
-  const clock = (c) => {
-    if (!game) return parseInt(mode) * 60000;
-    const t = game[c + "t"];
-    return (
-      t -
-      (active && turn === c
-        ? Math.max(0, now + (real ? offset : 0) - game.stamp)
-        : 0)
-    );
-  };
   useEffect(() => {
     if (!game?.local || !active) return;
-    if (clock(turn) <= 0)
-      setGame({
-        ...game,
-        result: turn === "w" ? "b" : "w",
-        reason: "Время вышло",
-        [turn + "t"]: 0,
-      });
-  }, [now]);
+    const id = setTimeout(
+      () =>
+        setGame((prev) =>
+          prev === game
+            ? {
+                ...game,
+                result: timeoutResult(game.fen, turn),
+                reason: "Время вышло",
+                [turn + "t"]: 0,
+              }
+            : prev,
+        ),
+      Math.max(0, game.stamp + game[turn + "t"] - Date.now()),
+    );
+    return () => clearTimeout(id);
+  }, [game]);
+  const botWorker = useRef();
+  useEffect(
+    () => () => {
+      botWorker.current?.terminate();
+      botWorker.current = null;
+    },
+    [game?.id],
+  );
   useEffect(() => {
     if (!game?.local || !active || turn === mine) return;
-    let engine,
-      t,
-      closed = false;
+    let closed = false;
     const accept = (m) => {
       if (m && !closed)
         setGame((prev) => (prev === game ? localMove(game, m) : prev));
     };
-    const fallback = () => accept(bestMove(position(game.moves), game.level));
-    t = setTimeout(() => {
-      try {
-        engine = new Worker("/bot.js");
-        engine.onmessage = (e) => accept(e.data);
-        engine.onerror = () => {
-          if (!closed) fallback();
-        };
-        engine.postMessage({ fen: game.fen, level: game.level });
-      } catch {
-        fallback();
-      }
-    }, 320);
+    const fallback = () => {
+      if (closed) return;
+      botWorker.current?.terminate();
+      botWorker.current = null;
+      accept(bestMove(position(game.moves), game.level));
+    };
+    try {
+      const engine = (botWorker.current ??= new Worker("/bot.js"));
+      engine.onmessage = (e) => accept(e.data);
+      engine.onerror = fallback;
+      engine.postMessage({ fen: game.fen, level: game.level });
+    } catch {
+      // Let the human move paint first if Web Workers are unavailable.
+      const timer = setTimeout(fallback, 16);
+      return () => clearTimeout(timer);
+    }
     return () => {
       closed = true;
-      clearTimeout(t);
-      engine?.terminate();
     };
   }, [game]);
   function startBot() {
@@ -589,11 +660,12 @@ function App() {
       w: user.id,
       b: -1,
     });
-    tick(Date.now());
   }
   function join(p) {
     if (!me) return show("login");
-    if (game || q) return message("Сначала завершите текущую партию или поиск");
+    if (active || q)
+      return message("Сначала завершите текущую партию или поиск");
+    if (game) quit();
     show("");
     choose(0);
     run("queue", { mode, rated, other: p?.id });
@@ -644,7 +716,9 @@ function App() {
               ? { name: "Бот · " + levels[level] }
               : null
       }
-      t={clock(c)}
+      t={game[c + "t"]}
+      real={real}
+      stamp={game.stamp}
       active={active && turn === c}
       bot={c === "b" && (game?.local || (!game && bot))}
       open={c === mine ? () => show("profile") : undefined}
@@ -1761,16 +1835,20 @@ function Friends({
                 </b>
                 <div className="row">
                   <button
-                    disabled={!!active || !!game}
+                    disabled={!!active}
                     className="mini"
                     onClick={() => {
                       show("");
-                      run("accept", { other: p.id });
+                      run("accept", { other: p.id, invitation: p.invitation });
                     }}
                   >
                     Принять вызов
                   </button>
-                  <button onClick={() => run("reject", { other: p.id })}>
+                  <button
+                    onClick={() =>
+                      run("reject", { other: p.id, invitation: p.invitation })
+                    }
+                  >
                     Отклонить
                   </button>
                 </div>
@@ -1814,8 +1892,7 @@ function Chats({ players, chat, openChat, me, join, show, fail }) {
     [more, load] = state(false);
   const log = useRef(),
     user = players.find((p) => p.id === chat?.id),
-    sending = useRef(Promise.resolve()),
-    sentAt = useRef(0);
+    sending = useRef(Promise.resolve());
   const time = (t) =>
     new Date(t).toLocaleTimeString("ru", {
       hour: "2-digit",
@@ -1827,6 +1904,7 @@ function Chats({ players, chat, openChat, me, join, show, fail }) {
     peer = useRef(null);
   peer.current = user?.id;
   function merge(list) {
+    const initial = !newest.current;
     const last = list[0];
     if (
       last &&
@@ -1835,75 +1913,62 @@ function Chats({ players, chat, openChat, me, join, show, fail }) {
         (last.id === newest.current.id && last.opened))
     )
       newest.current = last;
-    const delivered = new Set(list.map((m) => m.client_id).filter(Boolean));
-    const near =
-      log.current &&
-      log.current.scrollHeight -
-        log.current.scrollTop -
-        log.current.clientHeight <
-        100;
-    write((old) =>
-      [
-        ...new Map(
-          [
-            ...old.filter((m) => !m.pending || !delivered.has(m.client_id)),
-            ...list,
-          ].map((m) => [m.id, m]),
-        ).values(),
-      ].sort((a, b) => a.id - b.id),
+    const delivered = new Set(
+      list
+        .filter((m) => m.sender === me.id)
+        .map((m) => m.client_id)
+        .filter(Boolean),
     );
+    const near =
+      initial ||
+      (log.current &&
+        log.current.scrollHeight -
+          log.current.scrollTop -
+          log.current.clientHeight <
+          100);
+    write((old) => {
+      const combined = new Map(
+        old
+          .filter((m) => !m.pending || !delivered.has(m.client_id))
+          .map((m) => [m.id, m]),
+      );
+      for (const m of list) {
+        // A slow send response must not roll back the read receipt.
+        if (!combined.get(m.id)?.opened) combined.set(m.id, m);
+      }
+      return [...combined.values()].sort((a, b) => a.id - b.id);
+    });
     if (near)
       requestAnimationFrame(() => {
         if (log.current) log.current.scrollTop = log.current.scrollHeight;
       });
   }
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     write([]);
+    load(false);
     newest.current = null;
     type("");
     toggle(false);
     if (!user) return;
-    let closed = false,
-      timer,
-      first = true,
-      abort;
-    async function receive() {
-      let delay = 20;
-      if (!document.hidden) {
-        abort = new AbortController();
-        const kill = setTimeout(() => abort.abort(), 8500);
-        try {
-          const latest = newest.current;
-          const { messages } = await request(
-            "messages",
-            {
-              other: user.id,
-              wait: !first,
-              after: latest?.id || 0,
-              opened: latest?.opened || 0,
-            },
-            abort.signal,
-          );
-          first = false;
-          if (!closed && messages) {
-            merge(messages);
-            load(messages.length === 50);
-          }
-        } catch (e) {
-          delay = 1700;
-          if (!closed && !abort.signal.aborted) fail(e);
-        } finally {
-          clearTimeout(kill);
-        }
-      } else delay = 600;
-      if (!closed) timer = setTimeout(receive, delay);
-    }
-    receive();
-    return () => {
-      closed = true;
-      abort?.abort();
-      clearTimeout(timer);
-    };
+    let first = true;
+    return watchVisible(async (signal) => {
+      const latest = newest.current;
+      const { messages } = await request(
+        "messages",
+        {
+          other: user.id,
+          wait: !first,
+          after: latest?.id || 0,
+          opened: latest?.opened || 0,
+        },
+        signal,
+      );
+      if (!signal.aborted && messages) {
+        merge(messages);
+        if (first) load(messages.length === 50);
+        first = false;
+      }
+    }, fail);
   }, [user?.id]);
   if (!user)
     return players.length ? (
@@ -1950,6 +2015,7 @@ function Chats({ players, chat, openChat, me, join, show, fail }) {
                   other: user.id,
                   before: msgs[0].id,
                 });
+                if (peer.current !== user.id) return;
                 merge(messages);
                 load(messages.length === 50);
               } catch (e) {
@@ -2023,15 +2089,18 @@ function Chats({ players, chat, openChat, me, join, show, fail }) {
             if (log.current) log.current.scrollTop = log.current.scrollHeight;
           });
           const job = sending.current.then(async () => {
-            const delay = sentAt.current + 375 - Date.now();
-            if (delay > 0)
-              await new Promise((resolve) => setTimeout(resolve, delay));
-            sentAt.current = Date.now();
-            return request("send", {
-              other: recipient,
-              body: text,
-              clientId,
-            });
+            const payload = { other: recipient, body: text, clientId };
+            try {
+              return await request(
+                "send",
+                payload,
+                AbortSignal.timeout?.(4500),
+              );
+            } catch (e) {
+              if (!(e instanceof TypeError || e.name === "TimeoutError"))
+                throw e;
+              return request("send", payload, AbortSignal.timeout?.(4500));
+            }
           });
           sending.current = job.catch(() => {});
           try {

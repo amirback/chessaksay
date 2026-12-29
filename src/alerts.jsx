@@ -1,3 +1,4 @@
+import { watchVisible } from "./watch";
 import React, { useRef, useState, useEffect } from "react";
 import { Swords, X, ChevronRight } from "lucide-react";
 import { Avatar } from "./art";
@@ -7,44 +8,23 @@ import { fmt } from "./game";
 export function useInbox(me, request, update) {
   useEffect(() => {
     if (!me?.id || me.alert == null) return;
-    let done = false,
-      timer,
-      watch;
-    async function listen() {
-      let delay = 45;
-      if (!document.hidden) {
-        watch = new AbortController();
-        const kill = setTimeout(() => watch.abort(), 10500);
-        try {
-          const r = await request(
-            "alerts",
-            { after: me.alert, wait: true },
-            watch.signal,
-          );
-          if (!done && r.contacts)
-            update((old) =>
-              old.me?.id !== me.id || old.me.alert >= r.alert
-                ? old
-                : {
-                    ...old,
-                    contacts: r.contacts,
-                    me: { ...old.me, alert: r.alert },
-                  },
-            );
-        } catch {
-          delay = 2000;
-        } finally {
-          clearTimeout(kill);
-        }
-      } else delay = 800;
-      if (!done) timer = setTimeout(listen, delay);
-    }
-    listen();
-    return () => {
-      done = true;
-      watch?.abort();
-      clearTimeout(timer);
-    };
+    return watchVisible(async (signal) => {
+      const r = await request(
+        "alerts",
+        { after: me.alert, wait: true },
+        signal,
+      );
+      if (!signal.aborted && r.contacts)
+        update((old) =>
+          old.me?.id !== me.id || old.me.alert >= r.alert
+            ? old
+            : {
+                ...old,
+                contacts: r.contacts,
+                me: { ...old.me, alert: r.alert },
+              },
+        );
+    });
   }, [me?.id, me?.alert]);
 }
 export function Notices({
@@ -153,7 +133,7 @@ export function Notices({
                 onClick={() => {
                   close(key);
                   show("");
-                  run("accept", { other: id });
+                  run("accept", { other: id, invitation: p.invitation });
                 }}
               >
                 <Swords />
@@ -166,7 +146,8 @@ export function Notices({
               disabled={invite && busy}
               onClick={() => {
                 close(key);
-                if (invite) run("reject", { other: id });
+                if (invite)
+                  run("reject", { other: id, invitation: p.invitation });
               }}
             >
               <X />

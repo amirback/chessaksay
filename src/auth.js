@@ -48,7 +48,7 @@ async function rate(db, scope, n, seconds) {
     .first();
   requireThat(r.counter <= n, "Слишком много попыток. Попробуйте позже.");
 }
-export async function authenticate(req, db, data, headers, session) {
+export async function authenticate(req, db, data, headers, session, gameSQL) {
   const { op } = data;
   const now = Date.now();
   const raw = req.headers
@@ -216,13 +216,32 @@ export async function authenticate(req, db, data, headers, session) {
     return issue(owner);
   }
   if (!token || op === "top") return null;
-  const match = await db
+  const lookup = db
     .prepare(
       `SELECT s.owner,p.id,p.name,p.avatar,p.elo,p.wins,p.losses,p.draws,p.seen,p.city,p.active,p.alert
    FROM sessions s JOIN players p ON p.auth=s.owner WHERE s.token=? AND s.expires>?`,
     )
-    .bind(token, now)
-    .first();
+    .bind(token, now);
+  let match;
+  if (
+    gameSQL &&
+    ["move", "resign", "draw", "decline", "game"].includes(op) &&
+    typeof data.gid === "string"
+  ) {
+    // Fetch the authenticated user's game in the same database round trip.
+    const owner =
+      "(SELECT p.id FROM sessions s JOIN players p ON p.auth=s.owner WHERE s.token=? AND s.expires>?)";
+    const query = gameSQL + " AND " + owner + " IN (g.w,g.b)";
+    const [login, board] = await db.batch([
+      lookup,
+      db.prepare(query).bind(data.gid, token, now),
+    ]);
+    match = login.results[0];
+    if (match) {
+      requireThat(board.results[0], "Партия не найдена");
+      session.game = board.results[0];
+    }
+  } else match = await lookup.first();
   if (!match) return null;
   const { owner, ...me } = match;
   session.me = me;

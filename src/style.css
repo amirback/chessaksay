@@ -849,7 +849,7 @@ em {
   background: #2e2b28;
   flex-direction: column;
   font-size: 38px;
-  animation: fade 1.1s forwards;
+  animation: fade .55s forwards;
   pointer-events: none;
 }
 .splash svg {
@@ -859,7 +859,7 @@ em {
 .splash i {
   background: var(--lime);
   height: 3px;
-  animation: load 0.8s forwards;
+  animation: load .4s forwards;
   border-radius: 4px;
   margin-top: 12px;
 }
