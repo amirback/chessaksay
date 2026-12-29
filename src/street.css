@@ -588,43 +588,36 @@ input {
   font-size: 14px;
 }
 .addSong {
-  position: fixed;
-  bottom: calc(var(--dock) + 18px + env(safe-area-inset-bottom));
-  right: 3vw;
-  max-width: 32vw;
-  padding: 10px 15px;
-  border-radius: 10px;
-  color: #ffe2a6;
-  background: #161513ed;
-  border: 1px solid #997847;
-  box-shadow: 0 3px 8px #0008;
+  position: absolute;
+  top: calc(var(--safeT) + var(--head) + 9px);
+  right: calc(env(safe-area-inset-right) + 12px);
+  gap: 5px;
+  padding: 5px 9px;
+  font:
+    800 12px/1.2 Nunito,
+    sans-serif;
+  border-radius: 7px;
+  color: #f3dfbc;
+  background: #171513c9;
+  border: 1px solid #a48b655e;
   z-index: 2;
 }
-.addSong span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.addSong svg {
+  width: 14px;
+  height: 14px;
+}
+.addSong::before {
+  content: "";
+  position: absolute;
+  inset: -7px -4px;
 }
 @media (orientation: portrait) {
-  .addSong {
-    top: calc(var(--head) + var(--safeT) + 14dvh);
-    left: 50%;
-    transform: translateX(-50%);
-    bottom: auto;
-    right: auto;
-    max-width: 75vw;
-    padding: 6px 13px;
-    font-size: 14px;
+  .menuView .lobby {
+    padding-top: max(44px, calc(var(--available) * 0.054));
   }
-  .lobby .addSong:active:not(:disabled) {
-    transform: translateX(-50%) scale(0.97);
-  }
-}
-@media (orientation: landscape) and (max-height: 540px) {
   .addSong {
-    bottom: 8px;
-    padding: 5px 9px;
-    font-size: 12px;
+    font-size: 11px;
+    right: calc(env(safe-area-inset-right) + 9px);
   }
 }
 body:has(.routePage) .app {

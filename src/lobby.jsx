@@ -24,29 +24,38 @@ export function Sky() {
 }
 export function Lobby({ start, openMusic, song }) {
   return (
-    <main className="lobby">
-      <button className="addSong" data-music onClick={openMusic}>
+    <>
+      <button
+        className="addSong"
+        data-music
+        onClick={openMusic}
+        aria-label="Своя музыка"
+        title={song || "Своя музыка"}
+      >
         <Music2 />
-        <span>{song || "Своя музыка"}</span>
+        <span>Своя музыка</span>
       </button>
-      <div className="stage">
-        <h1 className="league">Аксайская лига</h1>
-      </div>
-      <div className="lobbyChoices">
-        <button className="battle" onClick={() => start(0)}>
-          <Swords />
-          Играть онлайн
-        </button>
-        <button className="duel" onClick={() => start(1)}>
-          <Users />С другом
-        </button>
-        <button className="solo" onClick={() => start(2)}>
-          <Bot />С ботом
-        </button>
-        <p className="tagline">
-          В Аксае и так мало развлечений — заходи, хоть в шахматы кого-то унизь.
-        </p>
-      </div>
-    </main>
+      <main className="lobby">
+        <div className="stage">
+          <h1 className="league">Аксайская лига</h1>
+        </div>
+        <div className="lobbyChoices">
+          <button className="battle" onClick={() => start(0)}>
+            <Swords />
+            Играть онлайн
+          </button>
+          <button className="duel" onClick={() => start(1)}>
+            <Users />С другом
+          </button>
+          <button className="solo" onClick={() => start(2)}>
+            <Bot />С ботом
+          </button>
+          <p className="tagline">
+            В Аксае и так мало развлечений — заходи, хоть в шахматы кого-то
+            унизь.
+          </p>
+        </div>
+      </main>
+    </>
   );
 }
