@@ -548,35 +548,6 @@ input {
   height: auto;
   aspect-ratio: 1;
 }
-.board .planned:before {
-  background: #db6949a1;
-}
-.queueNumber {
-  position: absolute;
-  right: 2%;
-  top: 2%;
-  background: #81290c;
-  color: white;
-  border-radius: 50%;
-  font: 900 max(11px, 2.3cqw) Nunito;
-  min-width: 1.4em;
-  z-index: 1;
-}
-.clearPlan {
-  position: absolute;
-  top: 100%;
-  margin-top: 4px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 6px 12px;
-  border-radius: 8px;
-  background: #783713;
-  white-space: nowrap;
-  z-index: 2;
-}
-.arena:has(.clearPlan) {
-  margin-bottom: 44px;
-}
 .trackPick {
   display: grid;
   gap: 7px;

@@ -288,13 +288,16 @@ test("live message and invitation banners without refreshing", async () => {
     b.w.close();
   }
 });
-test("queue multiple premoves, execute on opponent move, agree draw", async () => {
+test("ignore off-turn clicks, allow normal replies and agreed draws", async () => {
   const a = await open("queue1"),
     b = await open("queue2");
   try {
     for (const p of [a, b]) {
       await p.press('[aria-label="Настройки"]');
-      await p.byText("Предварительные ходы");
+      assert.doesNotMatch(
+        p.find(".dialog").textContent,
+        /Предварительные ходы/,
+      );
       await p.press(".dialog header button");
       await p.press(".battle");
       await p.press(".launch .primary");
@@ -311,15 +314,18 @@ test("queue multiple premoves, execute on opponent move, agree draw", async () =
       .querySelector(".portrait i")
       ? [a, b]
       : [b, a];
-    for (const sq of ["e7", "e5", "g8", "f6", "b8", "c6", "d7", "d6"])
-      await k.press("[aria-label=" + sq + "]");
-    assert.equal(k.d.querySelectorAll(".queueNumber").length, 4);
+    for (const sq of ["e7", "e5"]) await k.press("[aria-label=" + sq + "]");
+    assert.equal(k.find(".square.selected"), null);
     await w.press("[aria-label=e2]");
     await w.press("[aria-label=e4]");
     await refresh(k);
     await refresh(w);
+    assert.equal(w.d.querySelectorAll(".moves button").length, 1);
+    assert.equal(k.d.querySelectorAll(".moves button").length, 1);
+    await k.press("[aria-label=e7]");
+    await k.press("[aria-label=e5]");
+    await refresh(w);
     assert.match(w.find(".moves").textContent, /e5/);
-    await k.press(".clearPlan");
     await w.byText("Предложить ничью");
     await refresh(k);
     await k.byText("Принять ничью");

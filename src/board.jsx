@@ -17,7 +17,6 @@ export default function Board({ onMove, notify, ...props }) {
 }
 const Squares = React.memo(function Squares({
   board,
-  queued = [],
   flip,
   enabled,
   onMove,
@@ -135,7 +134,6 @@ const Squares = React.memo(function Squares({
                     ? "recent"
                     : "",
                 alert ? "check" : "",
-                queued.some((m) => m.from === s || m.to === s) ? "planned" : "",
               ].join(" ")}
               onPointerDown={(e) => down(e, s)}
               onPointerUp={(e) => released(e, s)}
@@ -143,11 +141,6 @@ const Squares = React.memo(function Squares({
                 if (!e.detail) press(s);
               }}
             >
-              {queued.some((m) => m.to === s) && (
-                <span className="queueNumber">
-                  {queued.findIndex((m) => m.to === s) + 1}
-                </span>
-              )}
               {j === 0 && <span className="rank">{r}</span>}
               {i === 7 && <span className="file">{f}</span>}
               {p && s !== drag?.s && <Piece p={p} />}

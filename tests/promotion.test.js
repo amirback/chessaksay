@@ -2,8 +2,6 @@ import { JSDOM } from "jsdom";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
-import { Chess } from "chess.js";
-import { preview, allowed } from "../src/premove.js";
 test("promotion picker contains four independent controls and supports underpromotion", async () => {
   const dom = new JSDOM("<main></main>", {
     runScripts: "outside-only",
@@ -40,12 +38,4 @@ test("promotion picker contains four independent controls and supports underprom
   } finally {
     w.close();
   }
-});
-test("cancel an obstructed premove", () => {
-  const b = new Chess();
-  b.move("e4");
-  const m = { from: "e4", to: "e5" };
-  assert.ok(preview(b, "w", [m]));
-  b.move("e5");
-  assert.equal(allowed(b, m), false);
 });

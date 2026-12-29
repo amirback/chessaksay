@@ -3,7 +3,6 @@ import { library, trackURL } from "./music";
 import { viewPosition } from "./game";
 const pages = ["friends", "chats", "history", "top", "admin"];
 const currentPage = () => pages.find((p) => location.hash === "#" + p) || "";
-import { preview, allowed } from "./premove";
 import { Lobby, Sky } from "./lobby";
 import { Notices, useInbox } from "./alerts";
 import { GoogleButton, finishGoogle, callback, emailAuth } from "./identity";
@@ -200,9 +199,6 @@ function App() {
     [index, review] = state(null),
     [flip, rotate] = state(false);
   const [music, switchMusic] = setting("arenaMusic", true);
-  const [pre, setPre] = setting("premoves", false);
-  const [depth, setDepth] = setting("preCount", 4);
-  const [queue, setQueue] = state([]);
   const [track, setTrack] = state(null);
   const [trackStatus, status] = state("");
   const selectedTrack = useRef(false);
@@ -431,7 +427,6 @@ function App() {
       } else await sync(op, args);
     } catch (e) {
       if (op === "move") {
-        setQueue([]);
         setGame(game);
         sync();
       }
@@ -607,40 +602,6 @@ function App() {
     if (game.local) setGame(localMove(game, m));
     else run("move", m);
   }
-  const planning = pre && active && index === null && turn !== mine;
-  const planBoard = useMemo(
-    () => (planning ? preview(board, mine, queue) : null),
-    [board, planning, mine, queue],
-  );
-  React.useLayoutEffect(() => {
-    if (!queue.length) return;
-    if (
-      !pre ||
-      !active ||
-      index !== null ||
-      queue[0].gid !== game.id ||
-      (!planBoard && planning)
-    ) {
-      setQueue([]);
-      return;
-    }
-    if (turn !== mine || busy || lock.current) return;
-    const { gid, ...next } = queue[0];
-    if (!allowed(board, next)) {
-      setQueue([]);
-      message("Позиция изменилась. Очередь сброшена");
-      return;
-    }
-    setQueue(queue.slice(1));
-    move(next);
-  }, [queue, board, pre, active, index, turn, mine, busy, game?.id]);
-  useEffect(() => {
-    const cancel = (e) => {
-      if (e.key === "Escape") setQueue([]);
-    };
-    window.addEventListener("keydown", cancel);
-    return () => window.removeEventListener("keydown", cancel);
-  }, []);
   function quit() {
     document.documentElement.scrollTop = 0;
     sequence.current++;
@@ -909,30 +870,12 @@ function App() {
               <section className="arena">
                 {seat(flip ? "w" : "b")}
                 <Board
-                  board={planBoard || board}
-                  queued={planning ? queue : undefined}
+                  board={board}
                   flip={flip}
                   hints={hints}
                   theme={theme}
-                  onMove={
-                    planning
-                      ? (m) => {
-                          if (queue.length >= depth)
-                            return message("Очередь заполнена");
-                          setQueue([...queue, { ...m, gid: game.id }]);
-                        }
-                      : move
-                  }
-                  enabled={
-                    !!planBoard ||
-                    !!(
-                      active &&
-                      turn === mine &&
-                      !busy &&
-                      index === null &&
-                      !queue.length
-                    )
-                  }
+                  onMove={move}
+                  enabled={!!active && turn === mine && !busy && index === null}
                   notify={() => {
                     if (!game) message("Выберите режим и нажмите «Играть»");
                     else if (index !== null) review(null);
@@ -947,15 +890,6 @@ function App() {
                     </div>
                   )}
                 {seat(flip ? "b" : "w")}
-                {planning && queue.length > 0 && (
-                  <button
-                    className="clearPlan"
-                    onClick={() => setQueue([])}
-                    aria-label="Отменить предходы"
-                  >
-                    Предходы {queue.length}/{depth} · Сбросить <X />
-                  </button>
-                )}
               </section>
             )}{" "}
             <section className="panel">
@@ -1225,32 +1159,6 @@ function App() {
                     </>
                   )}
                 </div>
-                <Switch v={pre} set={setPre}>
-                  Предварительные ходы
-                </Switch>
-                {pre && (
-                  <>
-                    <div className="times">
-                      {[2, 3, 4].map((n) => (
-                        <button
-                          key={n}
-                          className={n === depth ? "picked" : ""}
-                          onClick={() => {
-                            setDepth(n);
-                            setQueue((q) => q.slice(0, n));
-                          }}
-                        >
-                          {n} хода
-                        </button>
-                      ))}
-                    </div>
-                    <small>
-                      Пока соперник думает, сделай ходы на доске. Если ход
-                      станет невозможен, очередь сбросится. Для отмены нажми
-                      «Сбросить» или Esc.
-                    </small>
-                  </>
-                )}
                 <Switch v={banter} set={switchBanter}>
                   Подколы после поражения
                 </Switch>
