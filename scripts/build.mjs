@@ -17,6 +17,7 @@ const binary = (name, mime) => {
   return [data.toString("base64"), mime, data.length];
 };
 const html = readFileSync("src/index.html", "utf8");
+const bot = await bundle("src/bot.js");
 const js = await bundle("src/client.jsx"),
   css = await bundle("src/theme.css", {
     external: ["/court.webp", "/yard.webp", "/steel.webp"],
@@ -43,6 +44,7 @@ const worker = await bundle("src/worker.js", {
           "application/manifest+json",
         ],
         "/sw.js": [readFileSync("src/sw.js", "utf8"), "text/javascript"],
+        "/bot.js": [bot, "text/javascript"],
         "/app.js": [js, "text/javascript"],
         "/style.css": [css, "text/css"],
       }) +
@@ -55,6 +57,7 @@ writeFileSync("dist/server/index.js", worker);
 mkdirSync("dist/web", { recursive: true });
 writeFileSync("dist/web/index.html", html);
 writeFileSync("dist/web/app.js", js);
+writeFileSync("dist/web/bot.js", bot);
 writeFileSync("dist/web/style.css", css);
 for (const name of [
   "court.webp",

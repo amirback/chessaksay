@@ -333,3 +333,21 @@ test("queue multiple premoves, execute on opponent move, agree draw", async () =
     b.w.close();
   }
 });
+
+test("dedicated navigation and owner gate", async () => {
+  const a = await open("route-owner");
+  try {
+    for (const route of ["friends", "chats", "top", "history", "admin"]) {
+      a.w.location.hash = route;
+      await wait(90);
+      assert.ok(a.find(".routePage ." + route), route);
+      assert.equal(a.find(".lobby"), null);
+    }
+    assert.ok(a.find(".adminForm input[type=password]"));
+    await a.press(".brand");
+    assert.ok(a.find(".lobby"));
+    assert.equal(a.w.location.hash, "");
+  } finally {
+    a.w.close();
+  }
+});

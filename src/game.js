@@ -17,6 +17,17 @@ export function position(moves = [], index = moves.length) {
   for (const m of moves.slice(0, index)) board.move(m);
   return board;
 }
+// Keep the latest position immutable, replay only the new ply on live updates.
+export function viewPosition(moves = [], view, cache) {
+  const key = moves.slice(0, view).join(" ");
+  if (cache.key === key) return cache.board;
+  const next = view > 0 && cache.key === moves.slice(0, view - 1).join(" ");
+  const board = next ? new Chess(cache.board.fen()) : position(moves, view);
+  if (next) board.move(moves[view - 1]);
+  cache.key = key;
+  cache.board = board;
+  return board;
+}
 export const pieceValues = { p: 100, n: 320, b: 335, r: 500, q: 900, k: 0 };
 export function bestMove(board, level) {
   const options = board.moves({ verbose: true });
@@ -50,7 +61,7 @@ export function bestMove(board, level) {
   return scores.sort((a, b) => b.value - a.value)[0].m;
 }
 export function localMove(g, move) {
-  const board = position(g.moves),
+  const board = g.fen ? new Chess(g.fen) : position(g.moves),
     c = board.turn(),
     t = c + "t",
     now = Date.now();
@@ -60,9 +71,21 @@ export function localMove(g, move) {
   } catch {
     return g;
   }
-  const result = board.isCheckmate() ? c : board.isDraw() ? "d" : null;
+  const positionKey = () => board.fen().split(" ").slice(0, 4).join(" ");
+  const positions =
+    m.piece === "p" || m.captured
+      ? []
+      : g.repetitions || [new Chess().fen().split(" ").slice(0, 4).join(" ")];
+  const key = positionKey();
+  const result = board.isCheckmate()
+    ? c
+    : board.isDraw() || positions.filter((x) => x === key).length >= 2
+      ? "d"
+      : null;
   return {
     ...g,
+    fen: board.fen(),
+    repetitions: [...positions, key],
     moves: [...g.moves, m.san],
     turn: board.turn(),
     [t]:

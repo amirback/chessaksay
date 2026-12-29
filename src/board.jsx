@@ -1,6 +1,21 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Piece } from "./art";
-export default function Board({
+// Keep pointer handlers current without repainting 64 squares on clock ticks.
+export default function Board({ onMove, notify, ...props }) {
+  const events = useRef({ onMove, notify });
+  React.useLayoutEffect(() => {
+    events.current = { onMove, notify };
+  });
+  const handlers = React.useMemo(
+    () => ({
+      onMove: (m) => events.current.onMove(m),
+      notify: () => events.current.notify?.(),
+    }),
+    [],
+  );
+  return <Squares {...props} {...handlers} />;
+}
+const Squares = React.memo(function Squares({
   board,
   queued = [],
   flip,
@@ -16,7 +31,7 @@ export default function Board({
   const start = useRef(),
     root = useRef();
   const fen = board.fen();
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     set(null);
     promote(null);
     lift(null);
@@ -32,15 +47,19 @@ export default function Board({
   }, [!!promo]);
   const files = flip ? "hgfedcba" : "abcdefgh",
     ranks = flip ? "12345678" : "87654321";
-  const legal = selected
-    ? board.moves({ square: selected, verbose: true })
-    : [];
-  const last = board.history({ verbose: true }).at(-1);
+  const legal = React.useMemo(
+    () => (selected ? board.moves({ square: selected, verbose: true }) : []),
+    [board, selected],
+  );
+  const last = React.useMemo(
+    () => board.history({ verbose: true }).at(-1),
+    [board],
+  );
   const check = board.inCheck();
   function tryMove(from, to) {
-    const valid = board
-      .moves({ square: from, verbose: true })
-      .find((m) => m.to === to);
+    const valid = (
+      from === selected ? legal : board.moves({ square: from, verbose: true })
+    ).find((m) => m.to === to);
     if (!valid || valid.captured === "k") return false;
     if (valid.promotion) promote({ from, to });
     else onMove({ from, to });
@@ -161,4 +180,4 @@ export default function Board({
       )}
     </div>
   );
-}
+});

@@ -587,3 +587,136 @@ input {
   max-width: 100%;
   font-size: 14px;
 }
+.addSong {
+  position: fixed;
+  bottom: calc(var(--dock) + 18px + env(safe-area-inset-bottom));
+  right: 3vw;
+  max-width: 32vw;
+  padding: 10px 15px;
+  border-radius: 10px;
+  color: #ffe2a6;
+  background: #161513ed;
+  border: 1px solid #997847;
+  box-shadow: 0 3px 8px #0008;
+  z-index: 2;
+}
+.addSong span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (orientation: portrait) {
+  .addSong {
+    top: calc(var(--head) + var(--safeT) + 14dvh);
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: auto;
+    right: auto;
+    max-width: 75vw;
+    padding: 6px 13px;
+    font-size: 14px;
+  }
+  .lobby .addSong:active:not(:disabled) {
+    transform: translateX(-50%) scale(0.97);
+  }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .addSong {
+    bottom: 8px;
+    padding: 5px 9px;
+    font-size: 12px;
+  }
+}
+body:has(.routePage) .app {
+  background: #141414;
+}
+body:has(.routePage) .sky {
+  display: none;
+}
+.routePage {
+  position: fixed;
+  inset: calc(76px + env(safe-area-inset-top)) 0 env(safe-area-inset-bottom);
+  background:
+    radial-gradient(ellipse at 50% -20%, #43392d, transparent 68%), #141414;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  justify-content: center;
+  padding: clamp(15px, 3vw, 42px) 16px;
+}
+.routePage .dialog {
+  width: min(100%, 850px);
+  height: 100%;
+  max-height: none;
+  min-height: 0;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  background: none;
+  padding: 0 8px 16px;
+  gap: 16px;
+}
+.routePage .dialog header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 10px 15px;
+  border-radius: 10px;
+  background:
+    linear-gradient(#19161188, #111b),
+    var(--metal) center/480px;
+  border: 1px solid #766143;
+}
+.routePage .dialog header h2 {
+  font-size: clamp(22px, 3vw, 34px);
+}
+.routePage .person {
+  padding: 12px;
+  border-bottom: 1px solid #ffffff18;
+  background: #ffffff05;
+  border-radius: 9px;
+}
+.routePage .dialog.chats:has(.log) {
+  height: 100%;
+  max-height: 100%;
+}
+.routePage .dialog .log {
+  flex: 1;
+  min-height: 80px;
+}
+.routePage .chat {
+  min-width: 0;
+}
+.adminForm {
+  width: min(100%, 480px);
+  margin: 20px auto;
+  display: grid;
+  gap: 18px;
+}
+@media (max-width: 960px) {
+  .routePage {
+    inset: calc(64px + env(safe-area-inset-top)) 0
+      calc(67px + env(safe-area-inset-bottom));
+    padding: 8px;
+  }
+  .routePage .dialog {
+    gap: 10px;
+    padding: 4px;
+  }
+  .routePage .person {
+    padding: 7px;
+  }
+}
+@media (max-width: 380px) {
+  .routePage {
+    top: calc(56px + env(safe-area-inset-top));
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .routePage {
+    inset: calc(49px + env(safe-area-inset-top)) 0 env(safe-area-inset-bottom);
+  }
+  .routePage .dialog header {
+    padding-block: 2px;
+  }
+}

@@ -1,5 +1,5 @@
 import React from "react";
-import { Swords, Bot, Users } from "lucide-react";
+import { Music2, Swords, Bot, Users } from "lucide-react";
 
 export function Sky() {
   return (
@@ -22,9 +22,13 @@ export function Sky() {
     </div>
   );
 }
-export function Lobby({ start }) {
+export function Lobby({ start, openMusic, song }) {
   return (
     <main className="lobby">
+      <button className="addSong" data-music onClick={openMusic}>
+        <Music2 />
+        <span>{song || "Своя музыка"}</span>
+      </button>
       <div className="stage">
         <h1 className="league">Аксайская лига</h1>
       </div>

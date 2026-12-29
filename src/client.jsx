@@ -1,3 +1,8 @@
+import Admin from "./admin";
+import { library, trackURL } from "./music";
+import { viewPosition } from "./game";
+const pages = ["friends", "chats", "history", "top", "admin"];
+const currentPage = () => pages.find((p) => location.hash === "#" + p) || "";
 import { preview, allowed } from "./premove";
 import { Lobby, Sky } from "./lobby";
 import { Notices, useInbox } from "./alerts";
@@ -67,6 +72,7 @@ const title = {
   ...Object.fromEntries(menu.map((m) => [m[0], m[1]])),
   profile: "Мой профиль",
   settings: "Настройки",
+  admin: "Управление игроками",
   invite: "Вызвать друга",
   login: "Аккаунт HorstChess",
 
@@ -198,11 +204,41 @@ function App() {
   const [depth, setDepth] = setting("preCount", 4);
   const [queue, setQueue] = state([]);
   const [track, setTrack] = state(null);
+  const [trackStatus, status] = state("");
+  const selectedTrack = useRef(false);
+  useEffect(() => {
+    library("load")
+      .then((file) => {
+        if (file && !selectedTrack.current) {
+          setTrack({ ...trackURL(file), stored: true });
+          status("Сохранено на устройстве");
+        }
+      })
+      .catch(() => {});
+  }, []);
+  function selectSong(file) {
+    if (file && !file.size) {
+      message("Файл пуст");
+      return;
+    }
+    selectedTrack.current = true;
+    if (!file) library("clear").catch(() => {});
+    const next = file ? trackURL(file) : null;
+    status(file ? "Открываем трек…" : "");
+    setTrack(next);
+    switchMusic(true);
+    const a = audio.current;
+    a.src = next?.url || "/night.mp3";
+    a.volume = volume;
+    a.play()?.catch((err) => {
+      if (err.name === "NotAllowedError") status("Нажми «Воспроизвести»");
+    });
+  }
   useEffect(
     () => () => {
       if (track) URL.revokeObjectURL(track.url);
     },
-    [track],
+    [track?.url],
   );
   const [banter, switchBanter] = setting("banter", true);
   const [volume, setVolume] = setting("volume", 0.35);
@@ -263,8 +299,9 @@ function App() {
   const mine = game && game.b === user.id ? "b" : "w",
     turn = game?.turn,
     view = index ?? game?.moves.length ?? 0;
+  const boardCache = useRef({});
   const board = useMemo(
-    () => position(game?.moves, view),
+    () => viewPosition(game?.moves, view, boardCache.current),
     [game?.moves.join(" "), view],
   );
   const players = contacts.filter((p) => p.status === "ok"),
@@ -276,14 +313,27 @@ function App() {
   const requests = contacts.filter(
     (p) => p.status === "pending" && p.sender !== user.id,
   ).length;
+  const page = pages.includes(modal);
   const show = (name) => {
+    const next = pages.includes(name) ? name : "";
+    if (next !== currentPage()) {
+      const path =
+        location.pathname + location.search + (next ? "#" + next : "");
+      window.history[next ? "pushState" : "replaceState"](null, "", path);
+    }
     modalSet(
-      !me && ["friends", "chats", "invite", "history"].includes(name)
+      !me && ["friends", "chats", "invite", "history", "admin"].includes(name)
         ? "login"
         : name,
     );
     if (name !== "chats") talk(null);
   };
+  useEffect(() => {
+    const route = () => show(currentPage());
+    if (currentPage()) route();
+    window.addEventListener("hashchange", route);
+    return () => window.removeEventListener("hashchange", route);
+  }, [me?.id]);
   const message = (msg) => {
     say(msg);
     clearTimeout(timer.current);
@@ -439,9 +489,9 @@ function App() {
         timeout = setTimeout(
           poll,
           real && active
-            ? 60
+            ? 15
             : q
-              ? 520
+              ? 270
               : modal === "friends" || modal === "chats"
                 ? 2600
                 : 12000,
@@ -501,12 +551,31 @@ function App() {
   }, [now]);
   useEffect(() => {
     if (!game?.local || !active || turn === mine) return;
-    const t = setTimeout(() => {
-      const move = bestMove(position(game.moves), game.level);
-      if (move)
-        setGame((prev) => (prev === game ? localMove(game, move) : prev));
-    }, 550);
-    return () => clearTimeout(t);
+    let engine,
+      t,
+      closed = false;
+    const accept = (m) => {
+      if (m && !closed)
+        setGame((prev) => (prev === game ? localMove(game, m) : prev));
+    };
+    const fallback = () => accept(bestMove(position(game.moves), game.level));
+    t = setTimeout(() => {
+      try {
+        engine = new Worker("/bot.js");
+        engine.onmessage = (e) => accept(e.data);
+        engine.onerror = () => {
+          if (!closed) fallback();
+        };
+        engine.postMessage({ fen: game.fen, level: game.level });
+      } catch {
+        fallback();
+      }
+    }, 320);
+    return () => {
+      closed = true;
+      clearTimeout(t);
+      engine?.terminate();
+    };
   }, [game]);
   function startBot() {
     const ms = parseInt(mode) * 60000;
@@ -543,7 +612,7 @@ function App() {
     () => (planning ? preview(board, mine, queue) : null),
     [board, planning, mine, queue],
   );
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!queue.length) return;
     if (
       !pre ||
@@ -583,6 +652,7 @@ function App() {
     show("");
   }
   function nav(id) {
+    if (page && id === "play") return show("");
     if (id === "play" && game && (game.result || game.review)) quit();
     else if (id === "play" && active) show("home");
     else if (id === "play" && q) run("cancel");
@@ -646,10 +716,23 @@ function App() {
         onLoadedData={() => {
           if (music && !document.hidden) playMusic();
         }}
-        onError={() => {
-          if (track) {
+        onPlaying={() => {
+          if (!track || track.stored) return;
+          const url = track.url;
+          status("Играет · " + track.name);
+          setTrack({ ...track, stored: true });
+          library("save", track.file).catch(() => {
+            if (audio.current?.src === url)
+              status("Играет до перезагрузки. Браузер не сохранил файл.");
+          });
+          message("Играет · " + track.name);
+        }}
+        onError={(e) => {
+          if (track && e.currentTarget.src === track.url) {
+            library("clear").catch(() => {});
+            status("Не удалось прочитать файл. Попробуй MP3, M4A или WAV.");
             setTrack(null);
-            message("Не удалось открыть файл. Выбери MP3.");
+            message("Формат не поддерживается или файл повреждён");
           }
         }}
         loop
@@ -716,8 +799,10 @@ function App() {
             </button>
           </div>
         </aside>
-        {!game && !q && !setup ? (
+        {page ? null : !game && !q && !setup ? (
           <Lobby
+            openMusic={() => show("settings")}
+            song={track?.name}
             start={(i) => {
               choose(i);
               configure(true);
@@ -825,7 +910,7 @@ function App() {
                 {seat(flip ? "w" : "b")}
                 <Board
                   board={planBoard || board}
-                  queued={planning ? queue : []}
+                  queued={planning ? queue : undefined}
                   flip={flip}
                   hints={hints}
                   theme={theme}
@@ -1061,14 +1146,14 @@ function App() {
       )}
       {modal && (
         <div
-          className="overlay"
+          className={page ? "routePage" : "overlay"}
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) show("");
+            if (!page && e.target === e.currentTarget) show("");
           }}
         >
           <div
-            role="dialog"
-            aria-modal="true"
+            role={page ? "main" : "dialog"}
+            aria-modal={!page || undefined}
             aria-label={title[modal]}
             className={"dialog " + modal}
           >
@@ -1078,7 +1163,9 @@ function App() {
                 <X />
               </button>
             </header>
-            {modal === "settings" ? (
+            {modal === "admin" ? (
+              <Admin me={me} request={request} message={message} fail={fail} />
+            ) : modal === "settings" ? (
               <>
                 <div data-music className="musicSettings">
                   <Switch v={music} set={changeMusic}>
@@ -1098,37 +1185,37 @@ function App() {
                 </div>
                 <div data-music className="trackPick">
                   <label>
-                    Своя музыка
+                    Своя музыка · MP3, M4A, WAV
                     <input
                       type="file"
-                      accept="audio/*"
+                      accept="audio/*,.mp3,.m4a,.wav"
                       onChange={(e) => {
                         const file = e.target.files?.[0];
-                        if (!file) return;
-                        const url = URL.createObjectURL(file);
-                        setTrack({ url, name: file.name });
-                        switchMusic(true);
-                        audio.current.src = url;
-                        playMusic();
+                        e.target.value = "";
+                        if (file) selectSong(file);
                       }}
                     />
                   </label>
-                  <small>
-                    {track
-                      ? track.name
-                      : "Файл играет только на этом устройстве до перезагрузки."}
+                  {track && <b>{track.name}</b>}
+                  <small role="status">
+                    {trackStatus ||
+                      "Выбери трек с устройства. Он останется в этом браузере и не попадёт к другим игрокам."}
                   </small>
                   {track && (
-                    <button
-                      className="secondary"
-                      onClick={() => {
-                        setTrack(null);
-                        audio.current.src = "/night.mp3";
-                        if (music) playMusic();
-                      }}
-                    >
-                      Вернуть встроенную музыку
-                    </button>
+                    <>
+                      <button
+                        className="secondary"
+                        onClick={() => changeMusic(true)}
+                      >
+                        Воспроизвести
+                      </button>
+                      <button
+                        className="secondary"
+                        onClick={() => selectSong(null)}
+                      >
+                        Вернуть встроенную музыку
+                      </button>
+                    </>
                   )}
                 </div>
                 <Switch v={pre} set={setPre}>
@@ -1388,7 +1475,7 @@ function SignIn({ show, fail, sync }) {
           if (!res.me)
             throw Error("Включите cookie для этого сайта, чтобы войти");
           await sync();
-          show("");
+          if (!currentPage()) show("");
         } catch (e) {
           fail(e);
         } finally {
@@ -1850,7 +1937,7 @@ function Chats({ players, chat, openChat, me, join, show, fail }) {
       first = true,
       abort;
     async function receive() {
-      let delay = 80;
+      let delay = 20;
       if (!document.hidden) {
         abort = new AbortController();
         const kill = setTimeout(() => abort.abort(), 8500);

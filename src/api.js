@@ -1,3 +1,4 @@
+import { administer } from "./admin.js";
 import { Chess } from "chess.js";
 
 export const times = [
@@ -110,7 +111,7 @@ async function handle(db, auth, data, signal, identity) {
   if (op === "alerts") {
     // Wait on a single indexed row. Load messages and invitations only on change.
     for (let i = 0; i < (data.wait ? 17 : 1); i++) {
-      if (i) await sleep(260);
+      if (i) await sleep(165);
       if (signal?.aborted) break;
       const v = i
         ? (await first("SELECT alert FROM players WHERE id=?", id))?.alert
@@ -279,8 +280,8 @@ async function handle(db, auth, data, signal, identity) {
     const pollSQL =
       gameSQL +
       " AND (g.rev<>? OR g.result IS NOT NULL OR g.stamp+CASE g.turn WHEN 'w' THEN g.wt ELSE g.bt END<=?)";
-    for (let i = 0; i < (data.wait ? 14 : 1); i++) {
-      if (i) await sleep(230);
+    for (let i = 0; i < (data.wait ? 28 : 1); i++) {
+      if (i) await sleep(110);
       if (signal?.aborted) break;
       const changed = await first(
         pollSQL,
@@ -433,8 +434,8 @@ async function handle(db, auth, data, signal, identity) {
       return { rel: await relation() };
     }
     if (op === "messages" && data.wait && !data.before) {
-      for (let n = 0; n < 14; n++) {
-        if (n) await sleep(230);
+      for (let n = 0; n < 28; n++) {
+        if (n) await sleep(110);
         if (signal?.aborted) return { unchanged: true };
         const row = await first(
           "SELECT f.status,m.id,m.opened FROM friends f LEFT JOIN messages m ON m.id=(SELECT id FROM messages WHERE a=f.a AND b=f.b ORDER BY id DESC LIMIT 1) WHERE f.a=? AND f.b=?",
@@ -444,7 +445,7 @@ async function handle(db, auth, data, signal, identity) {
         requireThat(row?.status === "ok", "Чат недоступен");
         if ((row.id || 0) !== data.after || (row.opened || 0) !== data.opened)
           break;
-        if (n === 13) return { unchanged: true };
+        if (n === 27) return { unchanged: true };
       }
     }
     const batch = [sql("SELECT status FROM friends WHERE a=? AND b=?", a, b)];
@@ -667,6 +668,21 @@ export async function api(request, db, auth) {
     const session = {};
     if (auth === undefined)
       auth = await authenticate(request, db, data, headers, session);
+    if (["adminList", "adminDelete"].includes(data.op)) {
+      const trusted =
+        new URL(request.url).hostname ===
+        "horstchess.pastelsunbird129.chatgpt.site";
+      const verifier = trusted
+        ? "48fa764b055773f072dea7d30b45197e002f3169c8f55d168e20ef97a1197128"
+        : "";
+      return Response.json(
+        {
+          ...(await administer(db, session.me, data, verifier)),
+          now: Date.now(),
+        },
+        { headers },
+      );
+    }
     delete data.initialName;
     if (data.op === "google" || data.op === "email") data.op = "sync";
     if (data.op === "register" || data.op === "login") {
