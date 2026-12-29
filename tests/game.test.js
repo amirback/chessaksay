@@ -248,3 +248,14 @@ test("local clock expiration precedes increment and recognizes an opponent with 
   assert.equal(g.wt, 0);
   assert.equal(g.moves.length, 0);
 });
+
+test("idle watches release the connection promptly even without changes", async () => {
+  const me = (await call("quiet", "sync")).me;
+  const before = Date.now();
+  const response = await call("quiet", "alerts", {
+    wait: true,
+    after: me.alert,
+  });
+  assert.ok(response.unchanged);
+  assert.ok(Date.now() - before < 1500);
+});

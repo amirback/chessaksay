@@ -107,9 +107,13 @@ async function handle(db, auth, data, signal, session, received) {
 
   const contactsFor = async () => (await contactQuery().all()).results;
 
+  // Limit wall time, not just iterations. Some proxies queue writes behind
+  // an outstanding read. A slow database must not multiply the wait by 30.
+  const deadline = received + (op === "alerts" ? 750 : 520);
+  const canWait = (interval) =>
+    data.wait && Date.now() + interval <= deadline && !signal?.aborted;
   // Wait for the other player without refreshing the whole lobby on every tick.
   if (op === "sync" && data.wait && !me.active) {
-    const until = received + 4000;
     for (let i = 0; i < 29; i++) {
       if (signal?.aborted) return { unchanged: true };
       const row = await first(
@@ -120,13 +124,14 @@ async function handle(db, auth, data, signal, session, received) {
         me.active = row?.active;
         break;
       }
-      if (i === 28 || Date.now() >= until) return { unchanged: true };
+      if (i === 28 || !canWait(100)) return { unchanged: true };
       await sleep(100);
     }
   }
   if (op === "alerts") {
     // Wait on a single indexed row. Load messages and invitations only on change.
     for (let i = 0; i < (data.wait ? 25 : 1); i++) {
+      if (i && !canWait(120)) break;
       if (i) await sleep(120);
       if (signal?.aborted) break;
       const v = i
@@ -299,7 +304,6 @@ async function handle(db, auth, data, signal, session, received) {
       ")";
     if (me.seen < now - 25000)
       await run("UPDATE players SET seen=? WHERE id=?", now, id);
-    const until = now + 4100;
     for (let i = 0; i < (data.wait ? 39 : 1); i++) {
       if (signal?.aborted) break;
       const changed = await first(
@@ -322,7 +326,7 @@ async function handle(db, auth, data, signal, session, received) {
           ?.alert;
         return { alert, contacts: await contactsFor() };
       }
-      if (!data.wait || i === 38 || Date.now() >= until) break;
+      if (i === 38 || !canWait(75)) break;
       await sleep(75);
     }
     return { unchanged: true };
@@ -495,7 +499,7 @@ async function handle(db, auth, data, signal, session, received) {
         requireThat(row?.status === "ok", "Чат недоступен");
         if ((row.id || 0) !== data.after || (row.opened || 0) !== data.opened)
           break;
-        if (n === 27) return { unchanged: true };
+        if (n === 27 || !canWait(80)) return { unchanged: true };
       }
     }
     const batch = [sql("SELECT status FROM friends WHERE a=? AND b=?", a, b)];
@@ -584,11 +588,12 @@ async function handle(db, auth, data, signal, session, received) {
       !me.active && times.includes(data.mode),
       "Уже есть активная партия",
     );
+    const invitation = other ? uid() : null;
     const queued = await db.batch([
       sql(
-        "UPDATE players SET alert=alert+1 WHERE id=? OR id=(SELECT target FROM queue WHERE player=?)",
-        other,
+        "UPDATE players SET alert=alert+1 WHERE id=(SELECT target FROM queue WHERE player=?) AND id<>?",
         id,
+        other,
       ),
       sql(
         "INSERT OR REPLACE INTO queue(player,target,mode,rated,stamp,invitation) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM players WHERE id=? AND active IS NULL) AND (?=0 OR EXISTS(SELECT 1 FROM friends WHERE a=? AND b=? AND status='ok'))",
@@ -597,17 +602,42 @@ async function handle(db, auth, data, signal, session, received) {
         data.mode,
         +!!data.rated,
         now,
-        other ? uid() : null,
+        invitation,
         id,
         other,
         a,
         b,
       ),
+      ...(other
+        ? [
+            sql(
+              "UPDATE players SET alert=alert+1 WHERE id=? AND changes()=1",
+              other,
+            ),
+            contactQuery(),
+          ]
+        : []),
     ]);
     requireThat(
       queued[1].meta.changes,
       other ? "Сначала добавьте игрока в друзья" : "Уже есть активная партия",
     );
+    if (other) {
+      me.google = auth.startsWith("google:") || auth.startsWith("email:");
+      return {
+        me,
+        game: null,
+        q: {
+          player: id,
+          target: other,
+          mode: data.mode,
+          rated: +!!data.rated,
+          stamp: now,
+          invitation,
+        },
+        contacts: queued[3].results,
+      };
+    }
   } else if (op === "cancel")
     await db.batch([
       sql(
