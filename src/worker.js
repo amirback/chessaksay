@@ -4,7 +4,7 @@ export default {
     const path = new URL(request.url).pathname;
     if (path === "/api") return api(request, env.DB);
     if (
-      path === "/groove.mp3" ||
+      path === "/night.mp3" ||
       path.endsWith(".png") ||
       path.endsWith(".webp")
     ) {

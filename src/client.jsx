@@ -594,7 +594,7 @@ function App() {
   };
   return (
     <>
-      <audio ref={audio} src="/groove.mp3" loop preload="none" playsInline />
+      <audio ref={audio} src="/night.mp3" loop preload="none" playsInline />
       <div
         className={
           "app " + (game ? "matchView" : setup || q ? "setupView" : "menuView")
@@ -957,6 +957,11 @@ function App() {
           </main>
         )}
       </div>
+      {game?.reason === "Мат" &&
+        !game.review &&
+        game.result === (mine === "w" ? "b" : "w") && (
+          <MateLoss key={game.id} line={banter ? quip(game) : null} />
+        )}
       <Notices {...context} busy={busy} />
       {logging && (
         <div className="overlay googlePending" role="status">
@@ -1135,7 +1140,40 @@ function congratulate(game) {
   ];
   return lines[parseInt(game.id.slice(-5), 16) % lines.length];
 }
+// Short lobby reactions supplied by the player. Keep the same line in the recap.
+const reactions = [
+  "Ебать, мы чё, проебали этот раунд?! Сука, как?!",
+  "Сука, да как он меня убил?! Блять, ебаная игра, нахуй!",
+  "Три банан заходят. В пизду, блять!",
+  "Что ты делаешь?! Ну ты заебал уже, блять, сори...",
+  "Блять, ну не пикай его, сука! Я же сказал — не пикай, нахуй!",
+  "Why you bully me?! Everyone asking...",
+  "Сука, блять, дайте флешку!",
+  "Блять, ещё и Норберт в команде!",
+  "Нахуй ты это делаешь, блять? Объясни мне, сука, нахуй?!",
+  "Я не понимаю, как выйти оттуда!",
+  "Да завали ты ебало, дай я раунд доиграю!",
+  "Сука, да вы заебали уже пиздеть! Дайте поиграть, блять!",
+];
+function MateLoss({ line }) {
+  const [visible, display] = state(true);
+  useEffect(() => {
+    const timeout = setTimeout(() => display(false), 2700);
+    return () => clearTimeout(timeout);
+  }, []);
+  if (!visible) return null;
+  return (
+    <div className="lossLayer" role="status" aria-atomic="true">
+      <div className="lossPlate">
+        <div className="lossHeading">Тебе поставили мат</div>
+        {line && <div className="lossLine">«{line}»</div>}
+      </div>
+    </div>
+  );
+}
 function quip(game) {
+  if (game.reason === "Мат")
+    return reactions[parseInt(game.id.slice(0, 6), 16) % reactions.length];
   const lines = [
     "В следующий раз поставь на доску ещё и план.",
     "Не, ну ты хорош был. Особенно когда расставлял фигуры.",

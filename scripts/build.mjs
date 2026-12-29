@@ -35,7 +35,7 @@ const worker = await bundle("src/worker.js", {
         "/court.webp": binary("court.webp", "image/webp"),
         "/steel.webp": binary("steel.webp", "image/webp"),
         "/yard.webp": binary("yard.webp", "image/webp"),
-        "/groove.mp3": binary("groove.mp3", "audio/mpeg"),
+        "/night.mp3": binary("night.mp3", "audio/mpeg"),
         "/icon-192.png": binary("icon-192.png", "image/png"),
         "/icon-512.png": binary("icon-512.png", "image/png"),
         "/manifest.webmanifest": [
@@ -60,7 +60,7 @@ for (const name of [
   "court.webp",
   "yard.webp",
   "steel.webp",
-  "groove.mp3",
+  "night.mp3",
   "icon-192.png",
   "icon-512.png",
 ])

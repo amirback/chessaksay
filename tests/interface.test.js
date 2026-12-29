@@ -68,6 +68,7 @@ test("guest board, bot, move and reply, resign, login", async () => {
     await byText("Сдаться");
     await press(".dialog .primary");
     assert.ok(find(".roast"));
+    assert.equal(find(".lossLayer"), null);
     await press(".match .primary");
     assert.ok(find(".lobby"));
   } finally {
@@ -227,6 +228,18 @@ test("Aksay profile, optional city and checkmate celebration", async () => {
     assert.match(black.find(".praise").textContent, /мат/iu);
     assert.ok(white.find(".roast"));
     assert.equal(white.find(".mateFlash"), null);
+    assert.equal(black.find(".lossLayer"), null);
+    assert.equal(white.find(".lossHeading").textContent, "Тебе поставили мат");
+    assert.equal(
+      white.find(".lossLine").textContent,
+      "«" + white.find(".roast").textContent + "»",
+    );
+    await refresh(white);
+    await wait(2020);
+    assert.ok(white.find(".lossLayer"));
+    await wait(800);
+    assert.equal(white.find(".lossLayer"), null);
+    assert.ok(white.find(".roast"));
     await black.press(".brand");
     await white.press("nav [aria-label=Играть]");
     assert.ok(black.find(".lobby"));
