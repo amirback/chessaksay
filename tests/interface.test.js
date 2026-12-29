@@ -286,6 +286,7 @@ test("live message and invitation banners without refreshing", async () => {
     await wait(640);
     assert.match(b.find(".notice").textContent, /На блиц/);
     await b.press(".peek");
+    for (let i = 0; i < 25 && !b.find(".bubble"); i++) await wait(20);
     assert.match(b.find(".bubble").textContent, /На блиц/);
     await send(a.w, { op: "queue", mode: "3+2", other, rated: true });
     await wait(620);
