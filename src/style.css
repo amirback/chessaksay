@@ -767,8 +767,7 @@ label input {
 .logout {
   color: #b2b4be;
 }
-.call,
-.invite {
+.call {
   background: #48433e;
   border-radius: 12px;
   padding: 15px;
@@ -776,13 +775,6 @@ label input {
 .call b {
   display: block;
   margin-bottom: 10px;
-}
-.invite {
-  position: fixed;
-  bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 4;
 }
 .log {
   display: flex;
@@ -947,11 +939,6 @@ em {
   }
   .waiting {
     min-height: 285px;
-  }
-  .invite {
-    bottom: 84px;
-    width: max-content;
-    max-width: 94vw;
   }
   .dialog {
     padding: 18px;

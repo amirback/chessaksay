@@ -693,3 +693,20 @@ body:has(.routePage) .sky {
     padding-block: 2px;
   }
 }
+
+.dialog.invite {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dialog.invite .person .grow {
+  min-width: 0;
+}
+.dialog.invite .person .grow small {
+  white-space: normal;
+}
+@media (max-width: 420px) {
+  .dialog.invite .person > .mini {
+    flex: 0 0 100%;
+    min-height: 44px;
+  }
+}

@@ -1,4 +1,4 @@
-const cacheName = "horst-court-v11";
+const cacheName = "horst-court-v12";
 const files = [
   "/",
   "/app.js",
